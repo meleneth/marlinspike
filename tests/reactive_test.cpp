@@ -240,3 +240,54 @@ TEST_CASE("failed store plugin construction can be retried") {
     REQUIRE(context.use_store<CartStore>().price.get() == 5);
     REQUIRE(attempts == 2);
 }
+
+TEST_CASE("named store actions preserve results and report nested execution") {
+    AppContext context;
+    std::vector<std::pair<std::string, ActionPhase>> events;
+    auto observer = context.on_action([&](const ActionEvent& event) {
+        REQUIRE(event.store_type == std::type_index(typeid(CartStore)));
+        events.emplace_back(std::string(event.name), event.phase);
+    });
+    auto result = context.action<CartStore>("outer", [&](CartStore& cart, int quantity) {
+        context.action<CartStore>("inner", [&](CartStore& s) { s.quantity.set(quantity); });
+        return std::make_unique<int>(cart.total.get());
+    }, 3);
+    REQUIRE(*result == 15);
+    REQUIRE(events.size() == 4);
+    REQUIRE(events[0] == std::pair{std::string("outer"), ActionPhase::before});
+    REQUIRE(events[1] == std::pair{std::string("inner"), ActionPhase::before});
+    REQUIRE(events[2] == std::pair{std::string("inner"), ActionPhase::after});
+    REQUIRE(events[3] == std::pair{std::string("outer"), ActionPhase::after});
+    auto& ref = context.action<CartStore>("reference", [](CartStore& cart) -> Signal<int>& {
+        return cart.quantity;
+    });
+    REQUIRE(&ref == &context.use_store<CartStore>().quantity);
+}
+TEST_CASE("failed actions preserve exceptions and isolate instrumentation failures") {
+    AppContext context;
+    std::vector<ActionPhase> phases;
+    std::exception_ptr error;
+    auto broken = context.on_action([](const ActionEvent&) { throw std::logic_error("observer"); });
+    auto observer = context.on_action([&](const ActionEvent& e) {
+        phases.push_back(e.phase);
+        error = e.error;
+    });
+    REQUIRE_THROWS_AS(context.action<CartStore>("fail", [](CartStore&) {
+        throw std::runtime_error("action");
+    }), std::runtime_error);
+    REQUIRE(phases == std::vector<ActionPhase>{ActionPhase::before, ActionPhase::failed});
+    REQUIRE(error != nullptr);
+    REQUIRE_THROWS_AS(std::rethrow_exception(error), std::runtime_error);
+    observer.reset();
+    context.action<CartStore>("ignored", [](CartStore&) {});
+    REQUIRE(phases.size() == 2);
+}
+TEST_CASE("action observers can disconnect during notification") {
+    AppContext context;
+    Subscription later;
+    int calls = 0;
+    auto first = context.on_action([&](const ActionEvent&) { later.reset(); });
+    later = context.on_action([&](const ActionEvent&) { ++calls; });
+    context.action<CartStore>("test", [](CartStore&) {});
+    REQUIRE(calls == 0);
+}
