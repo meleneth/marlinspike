@@ -77,7 +77,8 @@ static void ComponentModelRoundTrip(benchmark::State& state) {
     int value = 0;
     for (auto _ : state) {
         update.emit(value = (value + 1) % 1000000);
-        benchmark::DoNotOptimize(children.back()->get());
+        auto value = children.back()->get();
+        benchmark::DoNotOptimize(value);
     }
     state.SetItemsProcessed(state.iterations() * state.range(0));
 }
