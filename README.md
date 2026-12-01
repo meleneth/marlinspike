@@ -168,8 +168,26 @@ by default), `watch_effect(callback, source1, source2)` (immediate, then
 coalesced after computed values settle), and `EffectScope::own(subscription)`.
 Destroy or clear the scope to cancel subscriptions. Dependencies remain
 explicit, including for computed values; automatic read tracking is not
-implemented. Store actions are ordinary C++ methods; persistence and action
-middleware are future work.
+implemented. Store actions are ordinary C++ methods; action middleware remains future work.
+
+### Typed store plugins
+
+Register plugins on the application before the first use of a store type:
+
+```cpp
+context.use_store_plugin<CartStore>([](CartStore& cart, marlinspike::EffectScope& scope) {
+    scope.own(marlinspike::watch(cart.count, [](int count) {
+        // Persist or instrument the new count using an application adapter.
+    }));
+});
+```
+
+Plugins run in registration order during lazy store construction, once per
+successful instance. Their subscriptions disconnect before the store is
+destroyed. Registration after construction has started is rejected; failed
+initialization can be retried, but external side effects are not rolled back.
+Plugins are application-local and explicitly typed; no reflection or global
+registry is required. Storage adapters remain application code.
 
 ## Component contracts
 
