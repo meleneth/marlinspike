@@ -60,6 +60,23 @@ if(PROJECT_IS_TOP_LEVEL)
       "-sALLOW_MEMORY_GROWTH=1" "-sENVIRONMENT=web"
       "-sDISABLE_EXCEPTION_CATCHING=0")
     configure_file(web/index.html "${CMAKE_BINARY_DIR}/web/index.html" COPYONLY)
+
+    option(MARLINSPIKE_BROWSER_BENCHMARKS "Build coarse browser DOM benchmarks" ON)
+    if(MARLINSPIKE_BROWSER_BENCHMARKS)
+      add_executable(marlinspike_browser_bench benchmarks/browser/bench.cpp)
+      target_link_libraries(marlinspike_browser_bench PRIVATE marlinspike::dom)
+      # Diagnostics must be enabled in both the benchmark and DOM bridge.
+      target_compile_definitions(marlinspike_dom PUBLIC MARLINSPIKE_DIAGNOSTICS=1)
+      set_target_properties(marlinspike_browser_bench PROPERTIES
+        OUTPUT_NAME "bench" SUFFIX ".js"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/browser-bench")
+      target_link_options(marlinspike_browser_bench PRIVATE
+        "-sMODULARIZE=1" "-sEXPORT_NAME=createMarlinspikeBench"
+        "-sALLOW_MEMORY_GROWTH=1" "-sENVIRONMENT=web"
+        "-sDISABLE_EXCEPTION_CATCHING=0"
+        "-sEXPORTED_FUNCTIONS=['_main','_marlinspike_bench_run','_marlinspike_bench_dom_writes','_marlinspike_bench_schedules','_marlinspike_bench_flushes','_marlinspike_bench_coalesced']")
+      configure_file(benchmarks/browser/index.html "${CMAKE_BINARY_DIR}/browser-bench/index.html" COPYONLY)
+    endif()
   endif()
   if(BUILD_TESTING AND NOT EMSCRIPTEN)
     include(FetchContent)
