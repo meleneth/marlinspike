@@ -162,10 +162,14 @@ def compile_component(source: Path, out: Path):
     slot_names = set()
     has_keyed = False
 
+    binding_keys = {}
+
     def bind_signal(signal, callback, ctx):
         if not NAME.fullmatch(signal):
             raise CompileError(f'{source}: bindings must reference a named Signal<T>')
-        lines.append(f'  {ctx["subs"]}.push_back(model_.{signal}.subscribe([{callback}](const auto&) {{ {callback}(); }}, false));')
+        identity = (ctx['scope'], callback)
+        key = binding_keys.setdefault(identity, len(binding_keys))
+        lines.append(f'  {ctx["subs"]}.push_back(model_.{signal}.subscribe([this, {callback}](const auto&) {{ {ctx["scope"]}.updates.enqueue({key}, {callback}); }}, false));')
 
     def attach(i, parent_index, ctx):
         nodes = ctx['nodes']
