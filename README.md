@@ -113,3 +113,7 @@ not recursively reconcile the same list. New children receive update before
 mount and once again during reconciliation. This first version supports
 component iteration, not arbitrary inline loop variables or nested loop expressions.
 The generated starter includes a keyed demo with independent click counts.
+
+## Deferred DOM updates
+
+Generated reactive bindings enqueue invalidations in a mount-scoped `UpdateQueue` instead of writing synchronously for every signal notification. Multiple changes to the same binding coalesce into one browser microtask; updates read the latest signal values. Initial rendering remains synchronous. Destruction unsubscribes and cancels pending writes before releasing DOM handles. Native Catch2 queue tests cover coalescing, scheduling, reentrant writes, and cancellation. This scheduler is main-thread only.
