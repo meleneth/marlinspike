@@ -1,0 +1,15 @@
+<template lang="haml">
+%section
+  %h3 Hierarchical themes and composables
+  %m-component(is="DemoCard")
+    %m-slot(name="title")
+      %h4 Current theme: {{ name }}
+    %button(@click="change_theme") Change inherited theme
+    %button(@click="toggle_local") Toggle inherited label
+    %div(m-if="visible")
+      %m-component(is="ThemedLabel")
+    %m-component(is="ThemeOverride")
+</template>
+<script lang="cpp" model="app::CompositionDemo">
+#include "composition_demo.hpp"
+</script>

@@ -15,6 +15,7 @@
     %m-component(is="SharedCount")
     %m-component(is="SharedDouble")
   %m-component(is="FormDemo")
+  %m-component(is="CompositionDemo")
   %p End of counter
 </template>
 

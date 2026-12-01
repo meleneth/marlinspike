@@ -3,6 +3,7 @@
 #include "marlinspike/app_context.hpp"
 #include "marlinspike/watch.hpp"
 #include "marlinspike/component.hpp"
+#include "marlinspike/composition.hpp"
 #include <vector>
 using namespace marlinspike;
 
@@ -81,4 +82,19 @@ static void ComponentModelRoundTrip(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * state.range(0));
 }
 BENCHMARK(ComponentModelRoundTrip)->Arg(1)->Arg(100)->Arg(1000);
+static void ProviderSubtree(benchmark::State& state) {
+    auto app = std::make_shared<AppContext>();
+    ComponentContext root(app);
+    root.provide<int>(42);
+    for (auto _ : state) {
+        std::vector<std::unique_ptr<ComponentContext>> children;
+        for (int i = 0; i < state.range(0); ++i) {
+            auto child = std::make_unique<ComponentContext>(app, root.providers());
+            benchmark::DoNotOptimize(child->inject<int>());
+            children.push_back(std::move(child));
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * state.range(0));
+}
+BENCHMARK(ProviderSubtree)->Arg(1)->Arg(100)->Arg(1000);
 BENCHMARK_MAIN();

@@ -1,0 +1,15 @@
+<template lang="haml">
+%article
+  %header
+    %slot(name="title")
+      %h4 Default heading
+  %section
+    %slot
+      %p No content supplied
+  %footer
+    %slot(name="footer")
+      %p Default footer
+</template>
+<script lang="cpp" model="app::DemoCard">
+#include "composition_demo.hpp"
+</script>

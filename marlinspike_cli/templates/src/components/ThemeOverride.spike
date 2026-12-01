@@ -1,0 +1,8 @@
+<template lang="haml">
+%section
+  %p Locally overridden theme:
+  %m-component(is="ThemedLabel")
+</template>
+<script lang="cpp" model="app::ThemeOverride">
+#include "composition_demo.hpp"
+</script>

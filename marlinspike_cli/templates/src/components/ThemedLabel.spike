@@ -1,0 +1,6 @@
+<template lang="haml">
+%p Theme: {{ name }}
+</template>
+<script lang="cpp" model="app::ThemedLabel">
+#include "composition_demo.hpp"
+</script>
