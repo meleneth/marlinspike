@@ -1,0 +1,8 @@
+<template lang="haml">
+%div
+  %button(@click="increment") Increment shared count
+  %button(@click="reset") Reset shared count
+</template>
+<script lang="cpp" model="app::SharedCounterModel">
+#include "shared_counter.hpp"
+</script>

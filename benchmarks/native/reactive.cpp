@@ -1,5 +1,7 @@
 #include <benchmark/benchmark.h>
 #include "marlinspike/computed.hpp"
+#include "marlinspike/app_context.hpp"
+#include "marlinspike/watch.hpp"
 #include <vector>
 using namespace marlinspike;
 
@@ -34,4 +36,30 @@ static void BatchedDiamond(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * state.range(0));
 }
 BENCHMARK(BatchedDiamond)->Arg(1)->Arg(10)->Arg(100);
+namespace {
+struct SharedStore {
+    Signal<int> count{0};
+    Signal<int> price{1};
+    Computed<int> total{[this] { return count.get() * price.get(); }, count, price};
+};
+}
+static void SharedStorePatch(benchmark::State& state) {
+    AppContext context;
+    auto& store = context.use_store<SharedStore>();
+    EffectScope scope;
+    int sink = 0;
+    for (int i = 0; i < state.range(0); ++i)
+        scope.own(watch_effect([&] { sink = store.total.get(); }, store.count, store.total));
+    int value = 0;
+    for (auto _ : state) {
+        value = (value + 1) % 10000;
+        context.patch<SharedStore>([&](auto& s) {
+            s.count.set(value);
+            s.price.set(1 + value % 100);
+        });
+        benchmark::DoNotOptimize(sink);
+    }
+    state.SetItemsProcessed(state.iterations() * state.range(0));
+}
+BENCHMARK(SharedStorePatch)->Arg(1)->Arg(100)->Arg(1000);
 BENCHMARK_MAIN();

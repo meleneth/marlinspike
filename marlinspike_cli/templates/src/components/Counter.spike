@@ -9,6 +9,11 @@
   %section(m-if="show_hint")
     %m-component(is="LocalCounter")
   %m-component(is="KeyedDemo")
+  %section
+    %h3 Shared application store
+    %m-component(is="SharedControls")
+    %m-component(is="SharedCount")
+    %m-component(is="SharedDouble")
   %p End of counter
 </template>
 

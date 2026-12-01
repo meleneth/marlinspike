@@ -1,0 +1,6 @@
+<template lang="haml">
+%p Shared count: {{ count }}
+</template>
+<script lang="cpp" model="app::SharedCounterModel">
+#include "shared_counter.hpp"
+</script>
