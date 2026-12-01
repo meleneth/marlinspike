@@ -12,12 +12,17 @@ namespace diag = marlinspike::diagnostics;
 namespace {
 std::unordered_map<int, std::function<void(int)>> callbacks;
 int next_token = 1;
+std::unordered_map<int, std::function<void()>> microtasks;
+int next_microtask = 1;
 int add_callback(std::function<void(int)> callback) {
     const int token = next_token++;
     callbacks.emplace(token, std::move(callback));
     return token;
 }
 
+EM_JS(void, js_schedule_microtask, (int token), {
+    queueMicrotask(() => Module._marlinspike_microtask(token));
+});
 EM_JS(int, js_query, (const char* selector), {
     const element = document.querySelector(UTF8ToString(selector));
     if (!element) return 0;
@@ -112,6 +117,14 @@ EM_JS(void, js_unsubscribe, (int token), {
 });
 } // namespace
 
+extern "C" EMSCRIPTEN_KEEPALIVE void marlinspike_microtask(int token) {
+    auto it = microtasks.find(token);
+    if (it == microtasks.end()) return;
+    auto cb = std::move(it->second);
+    microtasks.erase(it);
+    cb();
+}
+
 extern "C" EMSCRIPTEN_KEEPALIVE void marlinspike_dispatch(int token, int state) {
     const auto it = callbacks.find(token);
     if (it != callbacks.end()) {
@@ -122,6 +135,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE void marlinspike_dispatch(int token, int state) 
 }
 
 namespace marlinspike::dom {
+void post_microtask(std::function<void()> callback) {
+    const int token = next_microtask++;
+    microtasks.emplace(token, std::move(callback));
+    js_schedule_microtask(token);
+}
 Element Element::query(std::string_view selector) {
     const int handle = js_query(std::string(selector).c_str());
     if (handle) diag::record(&diag::Counters::dom_handles_acquired);
