@@ -25,6 +25,8 @@ wasm-demo:
     - cmake --build build/wasm --parallel 2
     - test -s build/wasm/web/marlinspike.js
     - test -s build/wasm/web/marlinspike.wasm
+    - test -s build/wasm/browser-bench/bench.js
+    - test -s build/wasm/browser-bench/bench.wasm
     - python3 -m marlinspike_cli new wasm-smoke --path /tmp
     - emcmake cmake -S /tmp/wasm-smoke -B build/wasm-scaffold -DMARLINSPIKE_SOURCE_DIR="$CI_PROJECT_DIR" -DBUILD_TESTING=OFF
     - cmake --build build/wasm-scaffold --parallel 2
@@ -34,5 +36,22 @@ wasm-demo:
   artifacts:
     paths:
       - build/wasm/web/
+      - build/wasm/browser-bench/
       - build/wasm-scaffold/web/
+    expire_in: 1 week
+
+browser-bench:
+  stage: build
+  image: mcr.microsoft.com/playwright:v1.56.1-noble
+  needs:
+    - job: wasm-demo
+      artifacts: true
+  script:
+    - npm install --no-save playwright@1.56.1
+    - python3 -m http.server 12333 -d build/wasm/browser-bench > /tmp/marlinspike-http.log 2>&1 &
+    - node benchmarks/browser/ci.mjs
+  artifacts:
+    when: always
+    paths:
+      - build/wasm/browser-bench/
     expire_in: 1 week
