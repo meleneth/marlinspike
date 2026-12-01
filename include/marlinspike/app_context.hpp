@@ -1,5 +1,8 @@
 #pragma once
 #include <concepts>
+#include <exception>
+#include <string_view>
+#include <algorithm>
 #include <functional>
 #include <utility>
 #include <memory>
@@ -11,6 +14,13 @@
 #include "marlinspike/watch.hpp"
 
 namespace marlinspike {
+enum class ActionPhase { before, after, failed };
+struct ActionEvent {
+    std::type_index store_type;
+    std::string_view name;
+    ActionPhase phase;
+    std::exception_ptr error{};
+};
 // Single-threaded application ownership. Store references remain valid until
 // context destruction; dependent stores are destroyed before dependencies.
 class AppContext {
@@ -23,6 +33,24 @@ class AppContext {
     };
     std::unordered_map<std::type_index, std::vector<Plugin>> plugins_;
     std::vector<OwnedStore> owners_;
+    struct ActionObserver {
+        std::function<void(const ActionEvent&)> callback;
+        bool active = true;
+    };
+    using Observers = std::vector<std::shared_ptr<ActionObserver>>;
+    std::shared_ptr<Observers> observers_ = std::make_shared<Observers>();
+
+    // Instrumentation is best effort: observers cannot veto an action or
+    // mask its exception. Snapshotting permits reentrant registration/removal.
+    void notify_action(const ActionEvent& event) noexcept {
+        try {
+            auto snapshot = *observers_;
+            for (const auto& observer : snapshot) {
+                if (!observer->active) continue;
+                try { observer->callback(event); } catch (...) {}
+            }
+        } catch (...) {}
+    }
 public:
     AppContext() = default;
     AppContext(const AppContext&) = delete;
@@ -62,6 +90,44 @@ public:
             constructing_.erase(key);
             return *store;
         } catch (...) { constructing_.erase(key); throw; }
+    }
+    template<class F> Subscription on_action(F&& fn) {
+        auto observer = std::make_shared<ActionObserver>(
+            ActionObserver{std::forward<F>(fn)});
+        auto guard = Subscription([owner = std::weak_ptr<Observers>(observers_),
+                                   weak = std::weak_ptr<ActionObserver>(observer)] {
+            if (auto current = weak.lock()) {
+                current->active = false;
+                if (auto list = owner.lock()) std::erase(*list, current);
+            }
+        });
+        observers_->push_back(observer);
+        return guard;
+    }
+    template<class T, class F, class... Args>
+    decltype(auto) action(std::string_view name, F&& fn, Args&&... args) {
+        auto& store = use_store<T>();
+        const std::type_index type(typeid(T));
+        notify_action({type, name, ActionPhase::before});
+        // Report after return-object construction, including move-only and
+        // reference results, without introducing an extra move.
+        struct Completion {
+            AppContext& context;
+            std::type_index type;
+            std::string_view name;
+            int exceptions = std::uncaught_exceptions();
+            ~Completion() noexcept {
+                if (std::uncaught_exceptions() == exceptions)
+                    context.notify_action({type, name, ActionPhase::after});
+            }
+        };
+        try {
+            Completion completion{*this, type, name};
+            return std::invoke(std::forward<F>(fn), store, std::forward<Args>(args)...);
+        } catch (...) {
+            notify_action({type, name, ActionPhase::failed, std::current_exception()});
+            throw;
+        }
     }
     template<class T, class F> void patch(F&& fn) {
         auto& store = use_store<T>();
