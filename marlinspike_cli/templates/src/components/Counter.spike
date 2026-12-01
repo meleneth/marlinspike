@@ -2,8 +2,10 @@
 %section.counter
   %h2 Marlinspike counter
   %p.count Count: {{ value }}
+  %p.hint(m-show="show_hint") Compiled from a C++ single-file component!
   %button(@click="increment") Increment
-  %button(@click="reset") Reset
+  %button(@click="reset" :disabled="reset_disabled") Reset
+  %button(@click="toggle_hint") Toggle hint
 </template>
 
 <script lang="cpp" model="app::Counter">
@@ -13,4 +15,5 @@
 <style scoped>
 .count { font-size: 2rem; font-weight: bold; }
 .counter { display: grid; gap: 1rem; justify-items: start; }
+.hint { color: #81e1be; }
 </style>

@@ -23,22 +23,42 @@ class SpikeCompilerTest(unittest.TestCase):
             self.assertIn('model_.value.subscribe', impl)
             self.assertIn('model_.increment()', impl)
             self.assertIn('model_.reset()', impl)
-            self.assertIn('nodes_[2].append_to(nodes_[0])', impl)
+            self.assertIn('model_.show_hint.subscribe', impl)
+            self.assertIn('boolean_property("hidden", !model_.show_hint.get())', impl)
+            self.assertIn('boolean_property("disabled", model_.reset_disabled.get())', impl)
+            self.assertIn('model_.reset_disabled.subscribe', impl)
+            self.assertIn('create_text()', impl)
+            self.assertIn('nodes_[2].append_to(nodes_[1])', impl)
             self.assertIn('[data-spike-counter].counter', css)
             self.assertNotIn('{{', impl)
             self.assertEqual(spikec.main(['--bundle', str(output / 'Counter.css'), '--output', str(output / 'components.css')]), 0)
             self.assertEqual(css, (output / 'components.css').read_text())
 
-    def test_html_and_multiple_bindings(self):
+    def test_html_mixed_children_and_multiple_bindings(self):
         with tempfile.TemporaryDirectory() as base:
             source = Path(base) / 'Greeting.spike'
-            source.write_text('''<template><div class="box"><p>Hello {{ name }} from {{ city }}</p></div></template>
+            source.write_text('''<template><div class="box">Before <strong>{{ name }}</strong> after {{ city }}</div></template>
 <script lang="cpp" model="app::Greeting">struct Dummy {};</script>
 <style scoped>.box {display: flex;}</style>''')
             spikec.compile_component(source, Path(base) / 'gen')
             generated = (Path(base) / 'gen/Greeting.gen.cpp').read_text()
             self.assertIn('model_.name.subscribe', generated)
             self.assertIn('model_.city.subscribe', generated)
+            self.assertIn('nodes_[1].append_to(nodes_[0])', generated)
+            self.assertIn('nodes_[2].append_to(nodes_[0])', generated)
+            self.assertIn('nodes_[3].append_to(nodes_[2])', generated)
+
+    def test_dynamic_regular_attribute_and_event(self):
+        with tempfile.TemporaryDirectory() as base:
+            source = Path(base) / 'Sample.spike'
+            source.write_text('''<template><div><input :value="query" @change="submit"/><p :title="tooltip">Ready</p></div></template>
+<script lang="cpp" model="app::Sample">struct Sample {};</script>''')
+            spikec.compile_component(source, Path(base) / 'gen')
+            generated = (Path(base) / 'gen/Sample.gen.cpp').read_text()
+            self.assertIn('property("value", marlinspike::to_text(model_.query.get()))', generated)
+            self.assertIn('attribute("title", marlinspike::to_text(model_.tooltip.get()))', generated)
+            self.assertIn('nodes_[1].on("change"', generated)
+            self.assertIn('model_.submit()', generated)
 
     def test_invalid_markup_is_not_silently_accepted(self):
         with tempfile.TemporaryDirectory() as base:

@@ -49,7 +49,7 @@ class TemplateParser(HTMLParser):
 
     def handle_data(self, data):
         if self.stack:
-            self.stack[-1].text += data
+            self.stack[-1].children.append(Node('#text', text=data))
         elif data.strip():
             raise CompileError('text outside template root')
 
@@ -159,48 +159,73 @@ def compile_component(source: Path, out: Path):
     lines += [f'void marlinspike::generated::{stem}View::mount(const marlinspike::dom::Element& parent) {{',
               '  if (!nodes_.empty()) throw std::logic_error("component already mounted");']
     index = 0
+    def bind_signal(signal, callback):
+        if not NAME.fullmatch(signal):
+            raise CompileError(f'{source}: bindings must reference a named Signal<T>')
+        lines.append(f'  subscriptions_.push_back(model_.{signal}.subscribe([{callback}](const auto&) {{ {callback}(); }}, false));')
+
     def emit(node, parent_index=None):
         nonlocal index
+        if node.tag == '#text' and not node.text.strip():
+            return
         i = index
         index += 1
-        lines.append(f'  nodes_.push_back(marlinspike::dom::Element::create({cpp_string(node.tag)}));')
-        if i == 0:
-            lines.append(f'  nodes_[{i}].attribute("data-spike-{scope}", "");')
-        for key, value in node.attrs.items():
-            if key.startswith('@'):
-                if key != '@click' or not NAME.fullmatch(value or ''):
-                    raise CompileError(f'{source}: currently supports @click="methodName"')
-                lines.append(f'  subscriptions_.push_back(nodes_[{i}].on("click", [this] {{ model_.{value}(); }}));')
+        if node.tag == '#text':
+            lines.append('  nodes_.push_back(marlinspike::dom::Element::create_text());')
+            text = node.text
+            matches = list(BINDING.finditer(text))
+            remainder = BINDING.sub('', text)
+            if '{{' in remainder or '}}' in remainder:
+                raise CompileError(f'{source}: bindings currently accept Signal<T> identifiers only')
+            if matches:
+                parts = []
+                offset = 0
+                for match in matches:
+                    if match.start() > offset:
+                        parts.append(cpp_string(text[offset:match.start()]))
+                    parts.append(f'marlinspike::to_text(model_.{match.group(1)}.get())')
+                    offset = match.end()
+                if offset < len(text):
+                    parts.append(cpp_string(text[offset:]))
+                expression = ' + '.join(parts)
+                lines.append(f'  auto refresh_{i} = [this] {{ nodes_[{i}].text({expression}); }};')
+                for signal in dict.fromkeys(match.group(1) for match in matches):
+                    bind_signal(signal, f'refresh_{i}')
+                lines.append(f'  refresh_{i}();')
             else:
-                if not re.fullmatch(r'[\w:-]+', key) or value is None or '{{' in value:
-                    raise CompileError(f'{source}: unsupported attribute {key!r}')
-                lines.append(f'  nodes_[{i}].attribute({cpp_string(key)}, {cpp_string(value)});')
-        if node.children and node.text.strip():
-            raise CompileError(f'{source}: mixed text and child elements not yet supported')
-        if not node.children:
-            text = node.text.strip()
-            if text:
-                matches = list(BINDING.finditer(text))
-                remainder = BINDING.sub('', text)
-                if '{{' in remainder or '}}' in remainder:
-                    raise CompileError(f'{source}: binding expressions must be simple Signal identifiers')
-                if matches:
-                    parts = []
-                    offset = 0
-                    for match in matches:
-                        if match.start() > offset:
-                            parts.append(cpp_string(text[offset:match.start()]))
-                        parts.append(f'marlinspike::to_text(model_.{match.group(1)}.get())')
-                        offset = match.end()
-                    if offset < len(text):
-                        parts.append(cpp_string(text[offset:]))
-                    expression = ' + '.join(parts)
-                    lines.append(f'  auto refresh_{i} = [this] {{ nodes_[{i}].text({expression}); }};')
-                    for signal in dict.fromkeys(match.group(1) for match in matches):
-                        lines.append(f'  subscriptions_.push_back(model_.{signal}.subscribe([refresh_{i}](const auto&) {{ refresh_{i}(); }}, false));')
-                    lines.append(f'  refresh_{i}();')
+                lines.append(f'  nodes_[{i}].text({cpp_string(text)});')
+        else:
+            lines.append(f'  nodes_.push_back(marlinspike::dom::Element::create({cpp_string(node.tag)}));')
+            if i == 0:
+                lines.append(f'  nodes_[{i}].attribute("data-spike-{scope}", "");')
+            for key, value in node.attrs.items():
+                if key.startswith('@'):
+                    event = key[1:]
+                    if event not in ('click', 'input', 'change', 'submit') or not NAME.fullmatch(value or ''):
+                        raise CompileError(f'{source}: unsupported event handler {key}={value!r}')
+                    lines.append(f'  subscriptions_.push_back(nodes_[{i}].on({cpp_string(event)}, [this] {{ model_.{value}(); }}));')
+                elif key == 'm-show':
+                    if not NAME.fullmatch(value or ''):
+                        raise CompileError(f'{source}: m-show must name Signal<bool>')
+                    lines.append(f'  auto refresh_show_{i} = [this] {{ nodes_[{i}].boolean_property("hidden", !model_.{value}.get()); }};')
+                    bind_signal(value, f'refresh_show_{i}')
+                    lines.append(f'  refresh_show_{i}();')
+                elif key.startswith(':'):
+                    property_name = key[1:]
+                    if not re.fullmatch(r'[a-zA-Z][\w-]*', property_name) or not NAME.fullmatch(value or ''):
+                        raise CompileError(f'{source}: invalid reactive attribute {key}={value!r}')
+                    if property_name in ('disabled', 'checked', 'required', 'readOnly', 'multiple'):
+                        lines.append(f'  auto refresh_attr_{i}_{property_name} = [this] {{ nodes_[{i}].boolean_property({cpp_string(property_name)}, model_.{value}.get()); }};')
+                    elif property_name in ('value',):
+                        lines.append(f'  auto refresh_attr_{i}_{property_name} = [this] {{ nodes_[{i}].property({cpp_string(property_name)}, marlinspike::to_text(model_.{value}.get())); }};')
+                    else:
+                        lines.append(f'  auto refresh_attr_{i}_{property_name} = [this] {{ nodes_[{i}].attribute({cpp_string(property_name)}, marlinspike::to_text(model_.{value}.get())); }};')
+                    bind_signal(value, f'refresh_attr_{i}_{property_name}')
+                    lines.append(f'  refresh_attr_{i}_{property_name}();')
                 else:
-                    lines.append(f'  nodes_[{i}].text({cpp_string(text)});')
+                    if not re.fullmatch(r'[\w:-]+', key) or value is None or '{{' in value:
+                        raise CompileError(f'{source}: unsupported attribute {key!r}')
+                    lines.append(f'  nodes_[{i}].attribute({cpp_string(key)}, {cpp_string(value)});')
         lines.append(f'  nodes_[{i}].append_to(' + (f'nodes_[{parent_index}]' if parent_index is not None else 'parent') + ');')
         for child in node.children:
             emit(child, i)
