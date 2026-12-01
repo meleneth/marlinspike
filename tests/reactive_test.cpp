@@ -208,3 +208,35 @@ TEST_CASE("optional lifecycle hooks are typed and support native models") {
     notify_mounted(plain, scope);
     notify_unmounting(plain);
 }
+
+TEST_CASE("store plugins initialize once in registration order and remain application local") {
+    AppContext first, second;
+    int calls = 0;
+    int seen = 0;
+    first.use_store_plugin<CartStore>([&](CartStore& cart, EffectScope&) {
+        ++calls;
+        cart.price.set(7);
+    });
+    first.use_store_plugin<CartStore>([&](CartStore& cart, EffectScope& scope) {
+        ++calls;
+        REQUIRE(cart.price.get() == 7);
+        scope.own(watch(cart.total, [&](int n) { seen = n; }));
+    });
+    auto& cart = first.use_store<CartStore>();
+    REQUIRE(&cart == &first.use_store<CartStore>());
+    REQUIRE(calls == 2);
+    first.patch<CartStore>([](auto& s) { s.quantity.set(3); });
+    REQUIRE(seen == 21);
+    REQUIRE(second.use_store<CartStore>().price.get() == 5);
+    REQUIRE_THROWS_AS(first.use_store_plugin<CartStore>([](auto&, auto&) {}), std::logic_error);
+}
+TEST_CASE("failed store plugin construction can be retried") {
+    AppContext context;
+    int attempts = 0;
+    context.use_store_plugin<CartStore>([&](CartStore&, EffectScope&) {
+        if (++attempts == 1) throw std::runtime_error("plugin failed");
+    });
+    REQUIRE_THROWS_AS(context.use_store<CartStore>(), std::runtime_error);
+    REQUIRE(context.use_store<CartStore>().price.get() == 5);
+    REQUIRE(attempts == 2);
+}
