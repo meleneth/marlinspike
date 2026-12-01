@@ -27,13 +27,13 @@
     const rows = document.getElementById('results');
     let wasm;
 
-    const nextTurn = () => new Promise(resolve => setTimeout(resolve, 0));
+    const nextTurn = () => Promise.resolve();
 
     async function measure(mode, updates) {
       // No timing of setup or DOM table rendering.
       const before = performance.now();
       wasm._marlinspike_bench_run(mode === 'immediate' ? 0 : 1, updates);
-      await nextTurn(); // includes queueMicrotask flush before the next task
+      await nextTurn(); // the scheduled queueMicrotask runs before our continuation
       const elapsedMs = performance.now() - before;
       const entry = {
         mode, updates, elapsedMs,
