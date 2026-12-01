@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Marlinspike browser DOM benchmark</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body { background: #101b20; color: #e4f4ef; max-width: 900px; margin: 2rem auto; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border-bottom: 1px solid #42585d; padding: .65rem; text-align: right; }
+    th:first-child, td:first-child { text-align: left; }
+    #bench-root { display: none; }
+  </style>
+</head>
+<body>
+  <h1>Marlinspike: Wasm → DOM</h1>
+  <p>Same C++ signal updates. Immediate mode writes every change; batched mode coalesces updates at a browser microtask. Run times are illustrative, not cross-machine performance claims.</p>
+  <button id="run">Run benchmarks</button>
+  <p id="status">Loading WebAssembly...</p>
+  <table><thead><tr><th>Mode</th><th>Updates</th><th>Elapsed ms</th><th>DOM writes</th><th>Scheduled</th><th>Flushes</th><th>Coalesced</th></tr></thead><tbody id="results"></tbody></table>
+  <div id="bench-root"></div>
+  <script src="./bench.js"></script>
+  <script>
+    window.benchResults = null;
+    const button = document.getElementById('run');
+    const status = document.getElementById('status');
+    const rows = document.getElementById('results');
+    let wasm;
+
+    const nextTurn = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    async function measure(mode, updates) {
+      // No timing of setup or DOM table rendering.
+      const before = performance.now();
+      wasm._marlinspike_bench_run(mode === 'immediate' ? 0 : 1, updates);
+      await nextTurn(); // includes queueMicrotask flush before the next task
+      const elapsedMs = performance.now() - before;
+      const entry = {
+        mode, updates, elapsedMs,
+        domWrites: wasm._marlinspike_bench_dom_writes(),
+        scheduled: wasm._marlinspike_bench_schedules(),
+        flushes: wasm._marlinspike_bench_flushes(),
+        coalesced: wasm._marlinspike_bench_coalesced()
+      };
+      const actual = document.querySelector(mode === 'immediate' ? '#bench-root span:first-child' : '#bench-root span:last-child').textContent;
+      if (actual !== String(updates - 1)) throw new Error(mode + ': incorrect DOM value ' + actual);
+      if (entry.domWrites !== (mode === 'immediate' ? updates : 1)) {
+        throw new Error(mode + ': wrong DOM write count: ' + entry.domWrites);
+      }
+      if (mode === 'batched' && (entry.scheduled !== 1 || entry.flushes !== 1 || entry.coalesced !== updates - 1)) {
+        throw new Error('batch did not coalesce: ' + JSON.stringify(entry));
+      }
+      if (mode === 'immediate' && (entry.scheduled !== 0 || entry.flushes !== 0)) {
+        throw new Error('immediate path unexpectedly scheduled work');
+      }
+      return entry;
+    }
+
+    async function run() {
+      if (!wasm) throw new Error('Wasm not initialized');
+      button.disabled = true;
+      rows.textContent = '';
+      status.textContent = 'Measuring...';
+      try {
+        const samples = [];
+        for (const updates of [100, 1000, 10000]) {
+          for (const mode of ['immediate', 'batched']) {
+            const item = await measure(mode, updates);
+            samples.push(item);
+            const tr = document.createElement('tr');
+            for (const value of [item.mode, item.updates, item.elapsedMs.toFixed(2), item.domWrites, item.scheduled, item.flushes, item.coalesced]) {
+              const td = document.createElement('td');
+              td.textContent = value;
+              tr.appendChild(td);
+            }
+            rows.appendChild(tr);
+          }
+        }
+        window.benchResults = { ok: true, samples };
+        status.textContent = 'Complete: coalescing assertions passed.';
+      } catch (error) {
+        window.benchResults = { ok: false, error: String(error) };
+        status.textContent = String(error);
+        console.error(error);
+      } finally {
+        button.disabled = false;
+      }
+      return window.benchResults;
+    }
+
+    button.addEventListener('click', () => void run());
+    createMarlinspikeBench().then(instance => {
+      wasm = instance;
+      status.textContent = 'Ready. Click Run benchmarks.';
+      window.runMarlinspikeBench = run;
+      window.benchReady = true;
+    }).catch(error => {
+      window.benchResults = { ok: false, error: String(error) };
+      status.textContent = String(error);
+      console.error(error);
+    });
+  </script>
+</body>
+</html>
