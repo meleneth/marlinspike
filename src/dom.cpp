@@ -79,6 +79,20 @@ EM_JS(char*, js_read_string, (int id, const char* key), {
 EM_JS(int, js_read_bool, (int id, const char* key), {
     return Module.marlinspike.elements.get(id)[UTF8ToString(key)] ? 1 : 0;
 });
+EM_JS(int, js_retain, (int id), {
+    const s = Module.marlinspike;
+    const node = s.elements.get(id);
+    if (!node) return 0;
+    const copy = s.next++;
+    s.elements.set(copy, node);
+    return copy;
+});
+EM_JS(void, js_focus, (int id), {
+    Module.marlinspike.elements.get(id)?.focus();
+});
+EM_JS(void, js_blur, (int id), {
+    Module.marlinspike.elements.get(id)?.blur();
+});
 EM_JS(void, js_release, (int id), {
     Module.marlinspike.elements.delete(id);
 });
@@ -101,13 +115,19 @@ EM_JS(void, js_append, (int child, int parent), {
 EM_JS(void, js_remove, (int id), {
     Module.marlinspike.elements.get(id)?.remove();
 });
-EM_JS(void, js_listen, (int element_id, const char* event, int token), {
+EM_JS(void, js_listen, (int element_id, const char* event, int token, int flags), {
     const s = Module.marlinspike;
     const el = s.elements.get(element_id);
     const type = UTF8ToString(event);
-    const handler = () => Module._marlinspike_dispatch(token, 1);
-    el.addEventListener(type, handler);
-    s.listeners.set(token, () => el.removeEventListener(type, handler));
+    const capture = !!(flags & 8);
+    const once = !!(flags & 4);
+    const handler = (event) => {
+        if (flags & 1) event.preventDefault();
+        if (flags & 2) event.stopPropagation();
+        Module._marlinspike_dispatch(token, 1);
+    };
+    el.addEventListener(type, handler, {capture, once});
+    s.listeners.set(token, () => el.removeEventListener(type, handler, capture));
 });
 EM_JS(void, js_watch, (int element_id, int token), {
     const s = Module.marlinspike;
@@ -192,6 +212,14 @@ void Element::release() noexcept {
     }
 }
 bool Element::connected() const { return handle_ && js_connected(handle_); }
+Element Element::retain() const {
+    if (!handle_) return {};
+    const int copy = js_retain(handle_);
+    if (copy) diag::record(&diag::Counters::dom_handles_acquired);
+    return Element(copy);
+}
+void Element::focus() const { if (handle_) js_focus(handle_); }
+void Element::blur() const { if (handle_) js_blur(handle_); }
 void Element::text(std::string_view value) const {
     if (!handle_) throw std::logic_error("invalid DOM element handle");
     js_text(handle_, std::string(value).c_str());
@@ -239,10 +267,11 @@ void Element::remove() const {
         diag::record(&diag::Counters::dom_removes);
     }
 }
-Subscription Element::on(std::string_view event, std::function<void()> callback) const {
+Subscription Element::on(std::string_view event, std::function<void()> callback, EventOptions options) const {
     if (!handle_) throw std::logic_error("invalid DOM element handle");
     const int token = add_callback([cb = std::move(callback)](int) { cb(); });
-    js_listen(handle_, std::string(event).c_str(), token);
+    const int flags = (options.prevent ? 1 : 0) | (options.stop ? 2 : 0) | (options.once ? 4 : 0) | (options.capture ? 8 : 0);
+    js_listen(handle_, std::string(event).c_str(), token, flags);
     diag::record(&diag::Counters::dom_listeners_created);
     return Subscription([token] {
         js_unsubscribe(token);

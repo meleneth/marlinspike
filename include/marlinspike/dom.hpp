@@ -8,6 +8,7 @@
 #include "marlinspike/subscription.hpp"
 
 namespace marlinspike::dom {
+struct EventOptions { bool prevent = false; bool stop = false; bool once = false; bool capture = false; };
 // Move-only handle to a JavaScript DOM object, not a raw C++ pointer.
 // Removal from the document does not invalidate a handle.
 class Element {
@@ -25,6 +26,9 @@ public:
 
     explicit operator bool() const noexcept { return handle_ != 0; }
     bool connected() const;
+    Element retain() const;
+    void focus() const;
+    void blur() const;
     void text(std::string_view value) const;
     void attribute(std::string_view key, std::string_view value) const;
     void property(std::string_view key, std::string_view value) const;
@@ -39,7 +43,7 @@ public:
     // Callback receives new connectivity state. Initial state delivered immediately.
     Subscription watch_connection(std::function<void(bool)> callback) const;
     // Listeners are removed in the returned Subscription destructor.
-    Subscription on(std::string_view event, std::function<void()> callback) const;
+    Subscription on(std::string_view event, std::function<void()> callback, EventOptions options = {}) const;
 private:
     explicit Element(int handle) : handle_(handle) {}
     void release() noexcept;

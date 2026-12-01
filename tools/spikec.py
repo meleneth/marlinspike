@@ -81,8 +81,8 @@ def haml_to_html(text):
         if ids:
             attrs.append(f'id="{ids[-1]}"')
         if raw_attrs:
-            parts = re.findall(r'([@\w:-]+)\s*=\s*(["\'])(.*?)\2', raw_attrs)
-            if not parts or not re.fullmatch(r'\s*(?:[@\w:-]+\s*=\s*["\'].*?["\']\s*)+', raw_attrs):
+            parts = re.findall(r'([@\w:.-]+)\s*=\s*(["\'])(.*?)\2', raw_attrs)
+            if not parts or not re.fullmatch(r'\s*(?:[@\w:.-]+\s*=\s*["\'].*?["\']\s*)+', raw_attrs):
                 raise CompileError(f'haml:{lineno}: attributes must use quoted key=value pairs')
             attrs.extend(f'{key}="{value}"' for key, _, value in parts)
         output.append(f'<{tag}{" " + " ".join(attrs) if attrs else ""}>')
@@ -161,6 +161,7 @@ def compile_component(source: Path, out: Path):
     branch_number = 0
     slot_names = set()
     has_keyed = False
+    ref_names = set()
 
     binding_keys = {}
 
@@ -211,7 +212,7 @@ def compile_component(source: Path, out: Path):
             lines.append(f'  refresh_for_{n}();')
             return
         if 'm-if' in node.attrs:
-            if parent_index is None:
+            if parent_index is None and ctx is root:
                 raise CompileError(f'{source}: m-if requires a non-root element')
             condition = node.attrs['m-if']
             if not NAME.fullmatch(condition or ''):
@@ -232,7 +233,7 @@ def compile_component(source: Path, out: Path):
             lines.append(f'      [[maybe_unused]] auto& {branch["scope"]} = *branch_{n};')
             lines.append(f'      [[maybe_unused]] auto& {branch["nodes"]} = branch_{n}->nodes;')
             lines.append(f'      [[maybe_unused]] auto& {branch["subs"]} = branch_{n}->subscriptions;')
-            lines.append(f'      auto& {branch["parent"]} = {nodes}[{parent_index}];')
+            lines.append(f'      auto& {branch["parent"]} = {nodes}[{parent_index if parent_index is not None else anchor}];')
             lines.append(f'      auto* {branch["before"]} = &{nodes}[{anchor}];')
             attrs = dict(node.attrs)
             del attrs['m-if']
@@ -242,6 +243,22 @@ def compile_component(source: Path, out: Path):
             lines.append('  };')
             bind_signal(condition, f'refresh_if_{n}', ctx)
             lines.append(f'  refresh_if_{n}();')
+            return
+        if node.tag == 'm-teleport':
+            target = node.attrs.get('to')
+            if (ctx is root and parent_index is None) or set(node.attrs) != {'to'} or not target or not target.strip():
+                raise CompileError(f'{source}: m-teleport requires a non-root static to selector')
+            branch_number += 1
+            n = branch_number
+            portal = dict(index=0, nodes=f'nodes_t{n}', subs=f'subs_t{n}', scope=f'scope_t{n}', parent=f'parent_t{n}', before=f'before_t{n}', suffix=f't{n}_')
+            lines.append(f'  auto {portal["parent"]} = marlinspike::dom::Element::query({cpp_string(target)});')
+            lines.append(f'  if (!{portal["parent"]}) throw std::logic_error("missing teleport target");')
+            lines.append(f'  auto& {portal["scope"]} = {owner}.children.emplace<marlinspike::dom::MountScope>(true);')
+            lines.append(f'  [[maybe_unused]] auto& {portal["nodes"]} = {portal["scope"]}.nodes;')
+            lines.append(f'  [[maybe_unused]] auto& {portal["subs"]} = {portal["scope"]}.subscriptions;')
+            lines.append(f'  [[maybe_unused]] const marlinspike::dom::Element* {portal["before"]} = nullptr;')
+            for content in node.children:
+                emit(content, None, portal)
             return
         if node.tag == 'm-component':
             name = node.attrs.get('is') or ''
@@ -368,11 +385,20 @@ def compile_component(source: Path, out: Path):
             for key, value in node.attrs.items():
                 if key == 'm-model':
                     continue
+                if key == 'ref':
+                    if not NAME.fullmatch(value or '') or value in ref_names:
+                        raise CompileError(f'{source}: invalid or duplicate template ref')
+                    ref_names.add(value)
+                    lines.append(f'  {subs}.push_back(model_.{value}.bind({nodes}[{i}]));')
+                    continue
                 if key.startswith('@'):
-                    event = key[1:]
-                    if event not in ('click', 'input', 'change', 'submit') or not NAME.fullmatch(value or ''):
+                    event, *modifiers = key[1:].split('.')
+                    if event not in ('click', 'input', 'change', 'submit', 'keydown', 'keyup', 'focus', 'blur', 'focusin', 'focusout', 'pointerdown', 'pointerup') or not NAME.fullmatch(value or '') or set(modifiers) - {'prevent', 'stop', 'once', 'capture'} or len(set(modifiers)) != len(modifiers):
                         raise CompileError(f'{source}: unsupported event handler {key}={value!r}')
                     handler = f'  {subs}.push_back({nodes}[{i}].on({cpp_string(event)}, [this] {{ model_.{value}(); }}));'
+                    if modifiers:
+                        options = ', '.join('.' + mod + ' = true' for mod in ('prevent', 'stop', 'once', 'capture') if mod in modifiers)
+                        handler = handler[:-3] + ', marlinspike::dom::EventOptions{' + options + '}));'
                     if 'm-model' in node.attrs:
                         deferred_handlers.append(handler)
                     else:
@@ -435,6 +461,7 @@ def compile_component(source: Path, out: Path):
 #include <marlinspike/component.hpp>
 #include <marlinspike/composition.hpp>
 #include <marlinspike/lifecycle.hpp>
+#include <marlinspike/template_ref.hpp>
 #include <marlinspike/signal.hpp>
 #include <marlinspike/to_text.hpp>
 #include <stdexcept>

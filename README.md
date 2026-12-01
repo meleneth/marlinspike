@@ -273,3 +273,29 @@ mount does not invoke the unmount hook. Register cleanup in the scope during
 mount. Hooks must not recursively mount or unmount their view. Mounted means
 the tree has been constructed, not necessarily connected to the document
 (for example, keyed rows mount in detached containers).
+
+## Browser interaction primitives
+
+Use a model member of type `marlinspike::dom::TemplateRef` with
+`ref="member"` on a native element. The reference is valid while that element
+is mounted, including conditional branches, and clears during teardown.
+Call `ref.get().focus()` or `blur()` when mounted. References are unique per
+template; keyed children have their own models. Do not retain the returned
+Element reference past unmount.
+
+Native events accept `.prevent`, `.stop`, `.once`, and `.capture` modifiers.
+Keyboard, focus and pointer events are also accepted; callbacks still take
+no event payload. Native once listeners remain tracked until scope teardown.
+
+```haml
+%div
+  %m-teleport(to="body")
+    %section(m-if="visible" ref="dialog")
+      %button(@click.prevent.stop="close") Close
+```
+
+Teleport mounts content into an existing static selector target while
+keeping its original C++ model and mount ownership. Missing targets fail
+mount. Multiple roots are removed on teardown. Scoped CSS selectors
+depending on the original DOM ancestor do not follow teleported elements.
+Dynamic targets, focus trapping, event payloads and transitions remain future work.

@@ -185,6 +185,18 @@ class SpikeCompilerTest(unittest.TestCase):
                 with self.assertRaises(spikec.CompileError):
                     spikec.compile_component(source, out)
 
+    def test_teleport_refs_and_modifiers(self):
+        with tempfile.TemporaryDirectory() as base:
+            source = Path(base) / 'Dialog.spike'
+            source.write_text('<template lang="haml">%div\n  %m-teleport(to="body")\n    %section(m-if="visible" ref="dialog")\n      %button(@click.prevent.stop.once="close") Close</template><script lang="cpp" model="Dialog">struct Dialog {};</script>')
+            out = Path(base) / 'gen'
+            spikec.compile_component(source, out)
+            impl = (out / 'Dialog.gen.cpp').read_text()
+            self.assertIn('Element::query("body")', impl)
+            self.assertIn('model_.dialog.bind(', impl)
+            self.assertIn('EventOptions{.prevent = true, .stop = true, .once = true}', impl)
+            self.assertIn('children.emplace<marlinspike::dom::MountScope>(true)', impl)
+
     def test_keyed_component_iteration(self):
         with tempfile.TemporaryDirectory() as base:
             source = Path(base) / 'List.spike'
