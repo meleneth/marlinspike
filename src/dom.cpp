@@ -4,6 +4,9 @@
 namespace diag = marlinspike::diagnostics;
 #include <emscripten.h>
 #include <atomic>
+#include <cstdlib>
+#include <memory>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -65,6 +68,16 @@ EM_JS(void, js_property, (int id, const char* key, const char* value), {
 EM_JS(void, js_boolean_property, (int id, const char* key, int value), {
     const node = Module.marlinspike.elements.get(id);
     if (node) node[UTF8ToString(key)] = !!value;
+});
+EM_JS(char*, js_read_string, (int id, const char* key), {
+    const value = String(Module.marlinspike.elements.get(id)[UTF8ToString(key)]);
+    const bytes = lengthBytesUTF8(value) + 1;
+    const ptr = _malloc(bytes);
+    if (ptr) stringToUTF8(value, ptr, bytes);
+    return ptr;
+});
+EM_JS(int, js_read_bool, (int id, const char* key), {
+    return Module.marlinspike.elements.get(id)[UTF8ToString(key)] ? 1 : 0;
 });
 EM_JS(void, js_release, (int id), {
     Module.marlinspike.elements.delete(id);
@@ -198,6 +211,17 @@ void Element::boolean_property(std::string_view key, bool value) const {
     if (!handle_) throw std::logic_error("invalid DOM element handle");
     js_boolean_property(handle_, std::string(key).c_str(), value ? 1 : 0);
     diag::record(&diag::Counters::dom_property_writes);
+}
+std::string Element::string_property(std::string_view key) const {
+    if (!handle_) throw std::logic_error("invalid DOM element handle");
+    std::unique_ptr<char, decltype(&std::free)> value(
+        js_read_string(handle_, std::string(key).c_str()), &std::free);
+    if (!value) throw std::bad_alloc();
+    return std::string(value.get());
+}
+bool Element::boolean_property(std::string_view key) const {
+    if (!handle_) throw std::logic_error("invalid DOM element handle");
+    return js_read_bool(handle_, std::string(key).c_str()) != 0;
 }
 void Element::append_to(const Element& parent) const {
     if (!handle_ || !parent.handle_) throw std::logic_error("invalid DOM element handle");

@@ -4,6 +4,7 @@
 #endif
 #include <functional>
 #include <string_view>
+#include <string>
 #include "marlinspike/subscription.hpp"
 
 namespace marlinspike::dom {
@@ -28,6 +29,8 @@ public:
     void attribute(std::string_view key, std::string_view value) const;
     void property(std::string_view key, std::string_view value) const;
     void boolean_property(std::string_view key, bool value) const;
+    std::string string_property(std::string_view key) const;
+    bool boolean_property(std::string_view key) const;
     void append_to(const Element& parent) const;
     void insert_before(const Element& anchor) const;
     // Move into a detached container for mounting, or into the real parent.

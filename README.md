@@ -186,3 +186,10 @@ to the parent's signal and listens to the child's `Emit<T> update`.
 The child emits user changes explicitly; parent prop changes do not emit.
 Connections are owned by the parent mount scope and removed before children.
 Props are initialized before mounting. Keyed child contracts are not yet supported.
+
+Native `m-model` supports text-like inputs and textarea with string signals,
+single select with string signals, and checkbox with bool signals. Updates
+are deferred for state-to-DOM writes and immediate for DOM-to-state events.
+Existing same-element event handlers observe the updated model.
+The compiler rejects unsupported input types and conflicting value bindings.
+Numeric conversion, IME composition handling and multiple select remain future work.

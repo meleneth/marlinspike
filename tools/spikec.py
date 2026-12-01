@@ -312,12 +312,28 @@ def compile_component(source: Path, out: Path):
             lines.append(f'  {nodes}.push_back(marlinspike::dom::Element::create({cpp_string(node.tag)}));')
             if parent_index is None and ctx is root:
                 lines.append(f'  {nodes}[{i}].attribute("data-spike-{scope}", "");')
+            model_binding = node.attrs.get('m-model')
+            deferred_handlers = []
+            if 'm-model' in node.attrs:
+                input_type = node.attrs.get('type', 'text')
+                checkbox = node.tag == 'input' and input_type == 'checkbox'
+                if (not NAME.fullmatch(model_binding or '')
+                    or node.tag not in ('input', 'textarea', 'select')
+                    or (node.tag == 'input' and input_type not in ('text', 'search', 'email', 'password', 'tel', 'url', 'checkbox'))
+                    or any(k in node.attrs for k in ('multiple', ':multiple', ':type', ':value', ':checked', 'value', 'checked'))):
+                    raise CompileError(f'{source}: unsupported or conflicting m-model binding')
             for key, value in node.attrs.items():
+                if key == 'm-model':
+                    continue
                 if key.startswith('@'):
                     event = key[1:]
                     if event not in ('click', 'input', 'change', 'submit') or not NAME.fullmatch(value or ''):
                         raise CompileError(f'{source}: unsupported event handler {key}={value!r}')
-                    lines.append(f'  {subs}.push_back({nodes}[{i}].on({cpp_string(event)}, [this] {{ model_.{value}(); }}));')
+                    handler = f'  {subs}.push_back({nodes}[{i}].on({cpp_string(event)}, [this] {{ model_.{value}(); }}));'
+                    if 'm-model' in node.attrs:
+                        deferred_handlers.append(handler)
+                    else:
+                        lines.append(handler)
                 elif key == 'm-show':
                     if not NAME.fullmatch(value or ''):
                         raise CompileError(f'{source}: m-show must name Signal<bool>')
@@ -344,6 +360,17 @@ def compile_component(source: Path, out: Path):
         attach(i, parent_index, ctx)
         for child in node.children:
             emit(child, i, ctx)
+        if node.tag != '#text' and 'm-model' in node.attrs:
+            prop = 'checked' if checkbox else 'value'
+            setter = 'boolean_property' if checkbox else 'property'
+            getter = 'boolean_property' if checkbox else 'string_property'
+            event = 'change' if checkbox or node.tag == 'select' else 'input'
+            callback = f'refresh_model_{suffix}{i}'
+            lines.append(f'  auto {callback} = [this, &{nodes}] {{ if ({nodes}[{i}].{getter}("{prop}") != model_.{model_binding}.get()) {nodes}[{i}].{setter}("{prop}", model_.{model_binding}.get()); }};')
+            bind_signal(model_binding, callback, ctx)
+            lines.append(f'  {callback}();')
+            lines.append(f'  {subs}.push_back({nodes}[{i}].on("{event}", [this, &{nodes}] {{ model_.{model_binding}.set({nodes}[{i}].{getter}("{prop}")); }}));')
+            lines.extend(deferred_handlers)
 
     if parser.roots[0].tag == '#text':
         raise CompileError(f'{source}: root must be an element')

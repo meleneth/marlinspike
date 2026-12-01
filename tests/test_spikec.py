@@ -136,6 +136,22 @@ class SpikeCompilerTest(unittest.TestCase):
             self.assertIn('marlinspike::bind_model(model_.name, child_1.model().update)', impl)
             self.assertIn('model_.save(args...)', impl)
 
+    def test_native_model_bindings(self):
+        with tempfile.TemporaryDirectory() as base:
+            source = Path(base) / 'Form.spike'
+            source.write_text('<template><div><input m-model="name" @input="changed"/><input type="checkbox" m-model="enabled"/><select m-model="choice"><option value="a">A</option></select></div></template><script lang="cpp" model="Form">struct Form {};</script>')
+            out = Path(base) / 'gen'
+            spikec.compile_component(source, out)
+            impl = (out / 'Form.gen.cpp').read_text()
+            self.assertIn('model_.name.set(nodes_[1].string_property("value"))', impl)
+            self.assertIn('model_.enabled.set(nodes_[2].boolean_property("checked"))', impl)
+            self.assertIn('model_.choice.set(nodes_[3].string_property("value"))', impl)
+            self.assertLess(impl.index('model_.name.set('), impl.index('model_.changed()'))
+            for markup in ['<input type="number" m-model="n"/>', '<select multiple="multiple" m-model="n"/>', '<input m-model="n" :value="other"/>', '<div m-model="n"/>']:
+                source.write_text(f'<template>{markup}</template><script lang="cpp" model="Form">struct Form {{}};</script>')
+                with self.assertRaises(spikec.CompileError):
+                    spikec.compile_component(source, out)
+
     def test_keyed_component_iteration(self):
         with tempfile.TemporaryDirectory() as base:
             source = Path(base) / 'List.spike'
