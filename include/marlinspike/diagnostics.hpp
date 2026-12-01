@@ -3,7 +3,7 @@
 
 namespace marlinspike::diagnostics {
 struct Counters {
-    std::uint64_t signal_sets{}, signal_notifications{}, subscriptions_created{},
+    std::uint64_t computed_evaluations{}, signal_sets{}, signal_notifications{}, subscriptions_created{},
         subscriptions_removed{}, dom_nodes_created{}, dom_text_writes{},
         dom_attribute_writes{}, dom_property_writes{}, dom_appends{},
         dom_removes{}, dom_handles_acquired{}, dom_handles_released{},

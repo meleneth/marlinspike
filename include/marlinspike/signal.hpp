@@ -1,23 +1,25 @@
 #pragma once
 #include <algorithm>
-#include <cstddef>
 #include <concepts>
-#include "marlinspike/diagnostics.hpp"
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <utility>
 #include <vector>
+#include "marlinspike/diagnostics.hpp"
+#include "marlinspike/scheduler.hpp"
 #include "marlinspike/subscription.hpp"
 
 namespace marlinspike {
-// Small, synchronous observable value. No browser dependency.
-// Reentrant set() is allowed; notifications are synchronous and depth-first.
-// Equality-comparable values suppress redundant writes.
-// Disconnection during notification prevents subsequent invocation.
+// Single-threaded reactive value. Writes are immediate; notifications settle
+// synchronously outside batches and at the outermost batch boundary otherwise.
 template<class T>
 class Signal {
     struct Slot {
         std::function<void(const T&)> callback;
+        std::size_t rank{};
+        std::size_t key = detail::Scheduler::current().key();
+        bool derived = false;
         bool active = true;
     };
     struct State {
@@ -30,6 +32,7 @@ public:
     Signal(const Signal&) = delete;
     Signal& operator=(const Signal&) = delete;
     const T& get() const noexcept { return state_->value; }
+    std::size_t rank() const noexcept { return 0; }
 
     void set(T value) {
         auto state = state_;
@@ -38,35 +41,58 @@ public:
             if (state->value == value) return;
         }
         state->value = std::move(value);
-        auto snapshot = state->slots;
-        for (const auto& slot : snapshot) {
-            if (slot->active) {
-                diagnostics::record(&diagnostics::Counters::signal_notifications);
-                slot->callback(state->value);
-            }
+        auto& scheduler = detail::Scheduler::current();
+        for (const auto& slot : state->slots) {
+            auto job = [owner = std::weak_ptr<State>(state),
+                        weak = std::weak_ptr<Slot>(slot)] {
+                auto current = owner.lock();
+                auto observer = weak.lock();
+                if (current && observer && observer->active) {
+                    diagnostics::record(&diagnostics::Counters::signal_notifications);
+                    auto invoke = observer->callback;
+                    invoke(current->value);
+                }
+            };
+            if (slot->derived) scheduler.derived(slot->rank, slot->key, std::move(job));
+            else scheduler.effect(slot->key, std::move(job));
         }
+        scheduler.flush();
     }
 
     Subscription subscribe(std::function<void(const T&)> callback, bool immediate = true) {
+        return connect(std::move(callback), immediate, false, 0);
+    }
+
+    // Internal graph edge. Rank is the graph edge scheduling priority.
+    Subscription subscribe_derived(std::size_t rank, std::function<void(const T&)> callback) {
+        return connect(std::move(callback), false, true, rank);
+    }
+private:
+    Subscription connect(std::function<void(const T&)> callback, bool immediate,
+                         bool derived, std::size_t rank) {
+        auto state = state_;
         auto slot = std::make_shared<Slot>();
         slot->callback = std::move(callback);
-        state_->slots.push_back(slot);
+        slot->rank = rank;
+        slot->derived = derived;
+        state->slots.push_back(slot);
         diagnostics::record(&diagnostics::Counters::subscriptions_created);
         auto guard = Subscription([weak = std::weak_ptr<Slot>(slot),
-                                   owner = std::weak_ptr<State>(state_)] {
+                                   owner = std::weak_ptr<State>(state)] {
             if (auto existing = weak.lock()) {
                 existing->active = false;
+                existing->callback = {};
                 diagnostics::record(&diagnostics::Counters::subscriptions_removed);
-                if (auto state = owner.lock()) std::erase(state->slots, existing);
+                if (auto current = owner.lock()) std::erase(current->slots, existing);
             }
         });
         if (immediate && slot->active) {
             diagnostics::record(&diagnostics::Counters::signal_notifications);
-            slot->callback(state_->value);
+            auto invoke = slot->callback;
+            invoke(state->value);
         }
         return guard;
     }
-private:
     std::shared_ptr<State> state_;
 };
 } // namespace marlinspike

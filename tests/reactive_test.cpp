@@ -1,0 +1,71 @@
+#include <catch2/catch_test_macros.hpp>
+#include "marlinspike/computed.hpp"
+#include <vector>
+#include <stdexcept>
+using namespace marlinspike;
+
+TEST_CASE("nested batches publish final value once") {
+    Signal<int> value{0};
+    std::vector<int> seen;
+    auto subscription = value.subscribe([&](int n) { seen.push_back(n); }, false);
+    batch([&] {
+        value.set(1);
+        batch([&] { value.set(2); value.set(3); });
+        REQUIRE(seen.empty());
+        REQUIRE(value.get() == 3);
+    });
+    REQUIRE(seen == std::vector<int>{3});
+}
+TEST_CASE("diamond graph settles once before observers") {
+    Signal<int> input{1};
+    Computed left([&] { return input.get() * 2; }, input);
+    Computed right([&] { return input.get() + 10; }, input);
+    int evaluations = 0;
+    Computed total([&] { ++evaluations; return left.get() + right.get(); }, left, right);
+    std::vector<int> seen;
+    auto s = total.subscribe([&](int n) { seen.push_back(n); }, false);
+    auto source = input.subscribe([&](int) { REQUIRE(total.get() == 22); }, false);
+    batch([&] { input.set(2); input.set(4); });
+    REQUIRE(evaluations == 2);
+    REQUIRE(seen == std::vector<int>{22});
+}
+TEST_CASE("mixed depth graph settles before observation") {
+    Signal<int> x{1};
+    Computed a([&] { return x.get() + 1; }, x);
+    Computed b([&] { return a.get() + x.get(); }, a, x);
+    int calls = 0;
+    auto sub = b.subscribe([&](int v) { ++calls; REQUIRE(v == 11); }, false);
+    x.set(5);
+    REQUIRE(calls == 1);
+}
+TEST_CASE("queued disconnect cancels notification") {
+    Signal<int> x{0};
+    int calls = 0;
+    auto sub = x.subscribe([&](int) { ++calls; }, false);
+    batch([&] { x.set(1); sub.reset(); });
+    REQUIRE(calls == 0);
+}
+TEST_CASE("destroyed computed cancels pending work") {
+    Signal<int> x{0};
+    int calls = 0;
+    auto derived = std::make_unique<Computed<int>>([&] { ++calls; return x.get(); }, x);
+    batch([&] { x.set(1); derived.reset(); });
+    REQUIRE(calls == 1);
+}
+TEST_CASE("exception in batch still settles committed values") {
+    Signal<int> x{0};
+    int seen = 0;
+    auto sub = x.subscribe([&](int n) { seen = n; }, false);
+    REQUIRE_THROWS_AS(batch([&] { x.set(3); throw std::runtime_error("stop"); }), std::runtime_error);
+    REQUIRE(seen == 3);
+    x.set(4);
+    REQUIRE(seen == 4);
+}
+TEST_CASE("reentrant writes are queued instead of recursive") {
+    Signal<int> x{0};
+    int calls = 0;
+    auto sub = x.subscribe([&](int n) { ++calls; if (n < 100) x.set(n + 1); }, false);
+    x.set(1);
+    REQUIRE(calls == 100);
+    REQUIRE(x.get() == 100);
+}
