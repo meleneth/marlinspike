@@ -168,7 +168,7 @@ by default), `watch_effect(callback, source1, source2)` (immediate, then
 coalesced after computed values settle), and `EffectScope::own(subscription)`.
 Destroy or clear the scope to cancel subscriptions. Dependencies remain
 explicit, including for computed values; automatic read tracking is not
-implemented. Store actions are ordinary C++ methods; action middleware remains future work.
+implemented. Store actions are ordinary C++ methods, with optional named dispatch and observation.
 
 ### Typed store plugins
 
@@ -188,6 +188,28 @@ destroyed. Registration after construction has started is rejected; failed
 initialization can be retried, but external side effects are not rolled back.
 Plugins are application-local and explicitly typed; no reflection or global
 registry is required. Storage adapters remain application code.
+
+### Named store actions
+
+```cpp
+auto trace = context.on_action([](const marlinspike::ActionEvent& event) {
+    // Observe event.store_type, event.name, event.phase and event.error.
+});
+context.action<CartStore>("add", [](CartStore& cart, int amount) {
+    cart.count.set(cart.count.get() + amount);
+}, 3);
+```
+
+Dispatch accepts callables and member function pointers, forwards arguments,
+and preserves void, value (including move-only), and reference results.
+Observers receive synchronous before/after/failed events, including nested
+actions. The original action exception is rethrown. Instrumentation is
+best effort: observer exceptions are ignored and observers cannot veto
+actions. Hold the returned subscription or own it in an effect scope.
+Event names are borrowed for the synchronous call; copy them for storage.
+Store initialization occurs before the first event. Direct method calls
+are not intercepted. Actions do not implicitly batch writes; use patch
+or batch explicitly. This is observation, not around-action middleware.
 
 ## Component contracts
 
