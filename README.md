@@ -170,3 +170,19 @@ Destroy or clear the scope to cancel subscriptions. Dependencies remain
 explicit, including for computed values; automatic read tracking is not
 implemented. Store actions are ordinary C++ methods; persistence and action
 middleware are future work.
+
+## Component contracts
+
+Non-keyed owned components support reactive props and typed emitted events:
+
+```haml
+%m-component(is="Field" :disabled="busy" m-model="name" @submit="save")
+```
+
+The child model exposes `Signal<T>` fields for props and
+`marlinspike::Emit<Args...>` fields for events. The parent handler receives
+the emitted arguments. Custom `m-model` binds the child's `value` signal
+to the parent's signal and listens to the child's `Emit<T> update`.
+The child emits user changes explicitly; parent prop changes do not emit.
+Connections are owned by the parent mount scope and removed before children.
+Props are initialized before mounting. Keyed child contracts are not yet supported.

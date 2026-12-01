@@ -117,3 +117,31 @@ TEST_CASE("effect scope coalesces explicit dependencies and cancels queued effec
     batch([&] { a.set(5); scope.clear(); });
     REQUIRE(seen == std::vector<int>{3, 7});
 }
+
+#include "marlinspike/component.hpp"
+TEST_CASE("typed props and custom model events propagate and disconnect") {
+    Signal<int> parent{3}, child{0};
+    Emit<int> update;
+    auto prop = bind_prop(child, parent);
+    auto model = bind_model(parent, update);
+    REQUIRE(child.get() == 3);
+    parent.set(4);
+    REQUIRE(child.get() == 4);
+    update.emit(8);
+    REQUIRE(parent.get() == 8);
+    REQUIRE(child.get() == 8);
+    prop.reset();
+    model.reset();
+    update.emit(9);
+    parent.set(10);
+    REQUIRE(child.get() == 8);
+}
+TEST_CASE("emits tolerate disconnect during delivery") {
+    Emit<int> event;
+    Subscription later;
+    int seen = 0;
+    auto first = event.subscribe([&](int n) { seen = n; later.reset(); });
+    later = event.subscribe([&](int) { FAIL("disconnected listener invoked"); });
+    event.emit(5);
+    REQUIRE(seen == 5);
+}

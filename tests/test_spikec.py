@@ -125,6 +125,17 @@ class SpikeCompilerTest(unittest.TestCase):
                 with self.assertRaises(spikec.CompileError):
                     spikec.compile_component(source, Path(base) / 'gen')
 
+    def test_component_contracts(self):
+        with tempfile.TemporaryDirectory() as base:
+            source = Path(base) / 'Form.spike'
+            source.write_text('<template><div><m-component is="Field" m-model="name" :disabled="enabled" @submit="save"/></div></template><script lang="cpp" model="Form">struct Form {};</script>')
+            out = Path(base) / 'gen'
+            spikec.compile_component(source, out)
+            impl = (out / 'Form.gen.cpp').read_text()
+            self.assertIn('marlinspike::bind_prop(child_1.model().disabled, model_.enabled)', impl)
+            self.assertIn('marlinspike::bind_model(model_.name, child_1.model().update)', impl)
+            self.assertIn('model_.save(args...)', impl)
+
     def test_keyed_component_iteration(self):
         with tempfile.TemporaryDirectory() as base:
             source = Path(base) / 'List.spike'

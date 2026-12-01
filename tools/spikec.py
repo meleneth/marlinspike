@@ -245,12 +245,33 @@ def compile_component(source: Path, out: Path):
             return
         if node.tag == 'm-component':
             name = node.attrs.get('is') or ''
-            if (parent_index is None and ctx is root) or node.children or set(node.attrs) != {'is'} or not NAME.fullmatch(name) or name == stem:
+            if (parent_index is None and ctx is root) or node.children or not NAME.fullmatch(name) or name == stem:
                 raise CompileError(f'{source}: m-component requires an empty non-root element with a different component name in is')
             includes.add(name)
             parent_expr = ctx['parent'] if parent_index is None else f'{nodes}[{parent_index}]'
             before_expr = ctx['before'] if parent_index is None else 'nullptr'
-            lines.append(f'  {owner}.children.emplace<{name}View>(context_).mount({parent_expr}, {before_expr});')
+            bindings = [(k, v) for k, v in node.attrs.items() if k != 'is']
+            if not bindings:
+                lines.append(f'  {owner}.children.emplace<{name}View>(context_).mount({parent_expr}, {before_expr});')
+                return
+            branch_number += 1
+            child = f'child_{branch_number}'
+            lines.append(f'  auto& {child} = {owner}.children.emplace<{name}View>(context_);')
+            for key, value in bindings:
+                if not NAME.fullmatch(value or ''):
+                    raise CompileError(f'{source}: component bindings require identifiers')
+                if key == 'm-model':
+                    if ':value' in node.attrs or '@update' in node.attrs:
+                        raise CompileError(f'{source}: m-model conflicts with value/update')
+                    lines.append(f'  {subs}.push_back(marlinspike::bind_prop({child}.model().value, model_.{value}));')
+                    lines.append(f'  {subs}.push_back(marlinspike::bind_model(model_.{value}, {child}.model().update));')
+                elif key.startswith(':') and NAME.fullmatch(key[1:]):
+                    lines.append(f'  {subs}.push_back(marlinspike::bind_prop({child}.model().{key[1:]}, model_.{value}));')
+                elif key.startswith('@') and NAME.fullmatch(key[1:]):
+                    lines.append(f'  {subs}.push_back({child}.model().{key[1:]}.subscribe([this](const auto&... args) {{ model_.{value}(args...); }}));')
+                else:
+                    raise CompileError(f'{source}: unsupported component binding {key!r}')
+            lines.append(f'  {child}.mount({parent_expr}, {before_expr});')
             return
         if node.tag == 'slot':
             if ctx is not root or parent_index is None or node.children or set(node.attrs) - {'name'}:
@@ -341,6 +362,7 @@ def compile_component(source: Path, out: Path):
     header_text = f'''#pragma once
 #include <marlinspike/mount_scope.hpp>
 #include <marlinspike/app_context.hpp>
+#include <marlinspike/component.hpp>
 #include <marlinspike/signal.hpp>
 #include <marlinspike/to_text.hpp>
 #include <stdexcept>
