@@ -248,6 +248,10 @@ public:
     {model}& model() noexcept {{ return model_; }}
     const {model}& model() const noexcept {{ return model_; }}
     void mount(const marlinspike::dom::Element& parent);
+    ~{stem}View() {{
+        subscriptions_.clear();
+        if (!nodes_.empty()) nodes_.front().remove();
+    }}
 private:
     {model} model_{{}};
     std::vector<marlinspike::dom::Element> nodes_;

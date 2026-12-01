@@ -33,3 +33,7 @@ The source-to-source compiler is invoked automatically by `marlinspike_add_appli
 ## Library versions
 
 The project fetches Marlinspike from GitHub by default. Production builds should pin `-DMARLINSPIKE_GIT_TAG=<commit-sha>`. Use `-DMARLINSPIKE_SOURCE_DIR=/path/to/marlinspike` for local library development.
+
+## Reactive bindings
+
+The generated `Counter.spike` demonstrates dynamic text interpolation, `m-show="show_hint"` for visibility, and `:disabled="reset_disabled"` for reactive boolean properties, all backed by C++ `Signal<T>`. `m-show` hides rather than unmounts the element. Event handlers currently invoke named model methods without an event parameter.

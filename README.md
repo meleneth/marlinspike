@@ -61,3 +61,9 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
 Generated projects include Catch2 tests for the C++ model, independent of the browser. GitLab CI also builds a fresh scaffold natively and with Emscripten. Set up GitLab mirroring/import for the GitHub-hosted repository to run those pipelines.
+
+## Reactive SFC bindings
+
+The first SFC compiler supports `{{ signal }}` text interpolation, reactive `:title="signal"` / `:value="signal"` attributes, boolean DOM properties such as `:disabled="signal"`, and `m-show="signal"` for visibility (without destroying the DOM element). Events support named C++ methods for `@click`, `@input`, `@change`, and `@submit` (no event argument or automatic preventDefault yet). HTML text and nested elements retain their source order. Generated component destructors unsubscribe before removing their mounted DOM root. These are deliberately limited bindings to C++ Signal<T> fields rather than arbitrary C++ expressions.
+
+`m-show` controls the DOM `hidden` property; unlike conditional mounting it preserves element identity, subscriptions, and state. CSS rules that explicitly override the browser's hidden display behavior may still make a hidden element visible. There is not yet `m-if` or keyed list reconciliation.
