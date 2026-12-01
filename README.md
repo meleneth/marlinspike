@@ -117,3 +117,17 @@ The generated starter includes a keyed demo with independent click counts.
 ## Deferred DOM updates
 
 Generated reactive bindings enqueue invalidations in a mount-scoped `UpdateQueue` instead of writing synchronously for every signal notification. Multiple changes to the same binding coalesce into one browser microtask; updates read the latest signal values. Initial rendering remains synchronous. Destruction unsubscribes and cancels pending writes before releasing DOM handles. Native Catch2 queue tests cover coalescing, scheduling, reentrant writes, and cancellation. This scheduler is main-thread only.
+
+## Browser DOM benchmark
+
+The Emscripten build generates a separate browser benchmark at `build/wasm/browser-bench/index.html` when `MARLINSPIKE_BROWSER_BENCHMARKS=ON` (default for top-level browser builds). Serve the build directory:
+
+```sh
+emcmake cmake -S . -B build/wasm -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+cmake --build build/wasm -j
+python3 -m http.server 12333 -d build/wasm/browser-bench
+```
+
+Visit **http://localhost:12333/** and click **Run benchmarks**. It compares direct Wasm-to-DOM text writes against a mount-independent `UpdateQueue` using the same C++ `Signal<int>` workload at 100, 1,000 and 10,000 updates. The browser reports total elapsed time across one microtask checkpoint, actual DOM text writes, queued flushes, flush scheduling, and eliminated invalidations. Expected behavior is **N direct writes vs one batched write per burst**; no speedup is assumed. This is a coarse smoke/performance comparison, not a stable microbenchmark or an end-to-end frame rate measurement.
+
+The GitLab `browser-bench` job launches Chromium via Playwright against the compiled Wasm artifact and checks counts and final DOM values. Results appear in job logs; browser binaries and Wasm are only present in the build/test stage, not in the generated application's Nginx serving image. GitLab mirroring/import remains necessary for pipelines to execute.
