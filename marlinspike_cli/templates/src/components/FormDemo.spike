@@ -1,0 +1,14 @@
+<template lang="haml">
+%section
+  %h3 Two-way component bindings
+  %input(type="text" m-model="name" :disabled="busy")
+  %m-component(is="TextField" m-model="name" :disabled="busy" @submit="save")
+  %input(type="checkbox" m-model="busy")
+  %p Disable editing
+  %p Current name: {{ name }}
+  %p Saved name: {{ saved }}
+  %button(@click="reset") Reset
+</template>
+<script lang="cpp" model="app::FormDemo">
+#include "form_demo.hpp"
+</script>

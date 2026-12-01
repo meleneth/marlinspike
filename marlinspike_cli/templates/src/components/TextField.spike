@@ -1,0 +1,8 @@
+<template lang="haml">
+%div
+  %input(type="text" m-model="draft" :disabled="disabled" @input="changed")
+  %button(@click="confirm" :disabled="disabled") Save name
+</template>
+<script lang="cpp" model="app::TextField">
+#include "form_demo.hpp"
+</script>

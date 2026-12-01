@@ -21,7 +21,8 @@ endif()
 marlinspike_add_application(__APP_TARGET__
   src/main.cpp
   COMPONENTS src/components/Counter.spike src/components/LocalCounter.spike src/components/KeyedDemo.spike src/components/KeyedRow.spike
-  src/components/SharedControls.spike src/components/SharedCount.spike src/components/SharedDouble.spike)
+  src/components/SharedControls.spike src/components/SharedCount.spike src/components/SharedDouble.spike
+  src/components/FormDemo.spike src/components/TextField.spike)
 
 if(EMSCRIPTEN)
   configure_file(web/index.html "${CMAKE_BINARY_DIR}/web/index.html" COPYONLY)

@@ -2,6 +2,7 @@
 #include "marlinspike/computed.hpp"
 #include "marlinspike/app_context.hpp"
 #include "marlinspike/watch.hpp"
+#include "marlinspike/component.hpp"
 #include <vector>
 using namespace marlinspike;
 
@@ -62,4 +63,22 @@ static void SharedStorePatch(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * state.range(0));
 }
 BENCHMARK(SharedStorePatch)->Arg(1)->Arg(100)->Arg(1000);
+static void ComponentModelRoundTrip(benchmark::State& state) {
+    Signal<int> parent{0};
+    std::vector<std::unique_ptr<Signal<int>>> children;
+    std::vector<Subscription> props;
+    Emit<int> update;
+    auto connection = bind_model(parent, update);
+    for (int i = 0; i < state.range(0); ++i) {
+        children.push_back(std::make_unique<Signal<int>>(0));
+        props.push_back(bind_prop(*children.back(), parent));
+    }
+    int value = 0;
+    for (auto _ : state) {
+        update.emit(value = (value + 1) % 1000000);
+        benchmark::DoNotOptimize(children.back()->get());
+    }
+    state.SetItemsProcessed(state.iterations() * state.range(0));
+}
+BENCHMARK(ComponentModelRoundTrip)->Arg(1)->Arg(100)->Arg(1000);
 BENCHMARK_MAIN();
