@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include "marlinspike/diagnostics.hpp"
 
 namespace marlinspike {
 
@@ -27,6 +28,7 @@ public:
         auto state = state_;
         if (!state || state->cancelled) return;
         if (auto it = state->indices.find(key); it != state->indices.end()) {
+            diagnostics::record(&diagnostics::Counters::dom_invalidations_coalesced);
             // Last invalidation wins; only one evaluation of this binding.
             state->pending[it->second].second = std::move(task);
         } else {
@@ -35,6 +37,7 @@ public:
         }
         if (!state->scheduled) {
             state->scheduled = true;
+            diagnostics::record(&diagnostics::Counters::dom_flush_scheduled);
             state->schedule([weak = std::weak_ptr<State>(state)] {
                 if (auto current = weak.lock()) flush(*current);
             });
@@ -66,6 +69,7 @@ private:
     static void flush(State& state) {
         if (state.cancelled) return;
         state.scheduled = false;
+        diagnostics::record(&diagnostics::Counters::dom_flushes);
         auto work = std::move(state.pending);
         state.pending.clear();
         state.indices.clear();
