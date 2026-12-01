@@ -10,9 +10,12 @@ Install the project generator (Python 3.10+, used only at scaffolding time):
 python3 -m pip install 'git+https://github.com/meleneth/marlinspike.git'
 marlinspike new hello-browser
 cd hello-browser
+docker compose up --build
 ```
 
-You get a standalone CMake app with a working Wasm counter, HTML page, testable browser-independent C++ logic, and generated Catch2 tests.
+Open http://localhost:12333/. Generated projects ship with a multi-stage Emscripten Dockerfile, Debian-based Nginx serving Wasm, a Compose configuration, and an optimized Docker build context. They require only Docker and Compose for running in a browser.
+
+You also get standalone CMake build definitions, a working C++ Wasm counter, HTML, browser-independent C++ logic, and generated Catch2 tests.
 
 ```sh
 cmake -S . -B build/native
@@ -20,15 +23,15 @@ cmake --build build/native -j
 ctest --test-dir build/native --output-on-failure
 ```
 
-To compile for the browser (activate the Emscripten SDK first):
+For local Emscripten builds without Docker:
 
 ```sh
 emcmake cmake -S . -B build/wasm -DBUILD_TESTING=OFF
 cmake --build build/wasm -j
-python3 -m http.server 8000 -d build/wasm/web
+python3 -m http.server 12333 -d build/wasm/web
 ```
 
-Open http://localhost:8000/ to try the counter. No global generator installation is necessary when developing Marlinspike itself: `python3 -m marlinspike_cli new hello-browser` works from the library repository checkout.
+No global generator installation is necessary when developing Marlinspike itself: `python3 -m marlinspike_cli new hello-browser` works from the library repository checkout.
 
 The generated CMake project consumes Marlinspike via CMake FetchContent. It supports a local checkout override (`-DMARLINSPIKE_SOURCE_DIR=/path/to/marlinspike`) and revision pinning (`-DMARLINSPIKE_GIT_TAG=<tag-or-sha>`). `main` is the default until versioned releases are available; **pin a revision for production builds**.
 

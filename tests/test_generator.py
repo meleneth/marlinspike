@@ -17,6 +17,25 @@ class GeneratorTest(unittest.TestCase):
             self.assertIn('star-tracker', (project / 'web/index.html').read_text())
             with self.assertRaises(FileExistsError):
                 new("star-tracker", Path(root))
+
+    def test_container_scaffold_serves_on_12333(self):
+        with tempfile.TemporaryDirectory() as root:
+            project = new("wasm-hello", Path(root))
+            dockerfile = (project / "Dockerfile").read_text()
+            compose = (project / "compose.yaml").read_text()
+            nginx = (project / "nginx.conf").read_text()
+            readme = (project / "README.md").read_text()
+            self.assertTrue((project / ".dockerignore").is_file())
+            self.assertIn("emcmake cmake", dockerfile)
+            self.assertIn("nginx:stable-bookworm", dockerfile)
+            self.assertIn("COPY --from=build", dockerfile)
+            self.assertIn("EXPOSE 12333", dockerfile)
+            self.assertIn('"12333:12333"', compose)
+            self.assertIn("listen 12333;", nginx)
+            self.assertIn("http://localhost:12333/", readme)
+            for content in (dockerfile, compose, nginx, readme):
+                self.assertNotIn("8080", content)
+
     def test_invalid_project_names_do_not_write_files(self):
         with tempfile.TemporaryDirectory() as root:
             for invalid in ("../oops", "BadName", "x;rm", "9start", "-x"):

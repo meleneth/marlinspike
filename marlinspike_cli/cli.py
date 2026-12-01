@@ -24,7 +24,7 @@ def new(name: str, destination: Path) -> Path:
         if not item.is_file():
             continue
         relative = item.relative_to(source)
-        relative_name = str(relative).replace("dot_gitignore", ".gitignore")
+        relative_name = str(relative).replace("dot_gitignore", ".gitignore").replace("dot_dockerignore", ".dockerignore")
         content = item.read_text(encoding="utf-8")
         for key, value in replacements.items():
             content = content.replace(key, value)
@@ -56,8 +56,9 @@ def main(argv=None) -> int:
         if args.command == "new":
             created = new(args.name, args.path)
             print(f"Created {created}")
-            print(f"Next: cd {created.name} && cmake -S . -B build/native && cmake --build build/native && ctest --test-dir build/native --output-on-failure")
-            print("Browser: emcmake cmake -S . -B build/wasm -DBUILD_TESTING=OFF && cmake --build build/wasm")
+            print(f"Next: cd {created.name} && docker compose up --build")
+            print("Native tests: cmake -S . -B build/native && cmake --build build/native && ctest --test-dir build/native --output-on-failure")
+            print("Browser: http://localhost:12333/")
     except (ValueError, FileExistsError, RuntimeError, OSError) as exc:
         print(f"marlinspike: {exc}", file=sys.stderr)
         return 1
