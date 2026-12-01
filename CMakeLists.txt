@@ -9,6 +9,10 @@ target_include_directories(marlinspike_core INTERFACE
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_compile_features(marlinspike_core INTERFACE cxx_std_20)
+option(MARLINSPIKE_DIAGNOSTICS "Enable operation counters" OFF)
+if(MARLINSPIKE_DIAGNOSTICS)
+  target_compile_definitions(marlinspike_core INTERFACE MARLINSPIKE_DIAGNOSTICS=1)
+endif()
 set_target_properties(marlinspike_core PROPERTIES EXPORT_NAME core)
 set_property(TARGET marlinspike_core PROPERTY MARLINSPIKE_COMPONENT_COMPILER
   "${CMAKE_CURRENT_SOURCE_DIR}/tools/spikec.py")

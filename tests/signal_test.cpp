@@ -53,3 +53,36 @@ TEST_CASE("move transfers cleanup ownership") {
     signal.set(2);
     REQUIRE(called == 1);
 }
+
+TEST_CASE("equal values do not notify observers") {
+    Signal<int> signal{42};
+    int called = 0;
+    auto sub = signal.subscribe([&](int) { ++called; }, false);
+    signal.set(42);
+    REQUIRE(called == 0);
+}
+TEST_CASE("disconnect releases captured objects without another write") {
+    Signal<int> signal{0};
+    auto object = std::make_shared<int>(1);
+    std::weak_ptr<int> weak = object;
+    auto sub = signal.subscribe([object](int) {}, false);
+    object.reset();
+    sub.reset();
+    REQUIRE(weak.expired());
+}
+#ifdef MARLINSPIKE_DIAGNOSTICS
+TEST_CASE("signal diagnostics count attempted writes and actual notifications") {
+    namespace diag = marlinspike::diagnostics;
+    diag::reset();
+    Signal<int> signal{0};
+    auto sub = signal.subscribe([](int) {}, false);
+    signal.set(0);
+    signal.set(1);
+    sub.reset();
+    auto counts = diag::snapshot();
+    REQUIRE(counts.signal_sets == 2);
+    REQUIRE(counts.signal_notifications == 1);
+    REQUIRE(counts.subscriptions_created == 1);
+    REQUIRE(counts.subscriptions_removed == 1);
+}
+#endif

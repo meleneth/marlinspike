@@ -1,4 +1,7 @@
 #include "marlinspike/dom.hpp"
+#include "marlinspike/diagnostics.hpp"
+
+namespace diag = marlinspike::diagnostics;
 #include <emscripten.h>
 #include <atomic>
 #include <stdexcept>
@@ -100,18 +103,29 @@ extern "C" EMSCRIPTEN_KEEPALIVE void marlinspike_dispatch(int token, int state) 
     const auto it = callbacks.find(token);
     if (it != callbacks.end()) {
         auto callback = it->second; // safe if callback unsubscribes itself
+        diag::record(&diag::Counters::dom_dispatches);
         callback(state);
     }
 }
 
 namespace marlinspike::dom {
 Element Element::query(std::string_view selector) {
-    return Element(js_query(std::string(selector).c_str()));
+    const int handle = js_query(std::string(selector).c_str());
+    if (handle) diag::record(&diag::Counters::dom_handles_acquired);
+    return Element(handle);
 }
 Element Element::create(std::string_view tag) {
-    return Element(js_create(std::string(tag).c_str()));
+    const int handle = js_create(std::string(tag).c_str());
+    diag::record(&diag::Counters::dom_nodes_created);
+    diag::record(&diag::Counters::dom_handles_acquired);
+    return Element(handle);
 }
-Element Element::create_text() { return Element(js_create_text()); }
+Element Element::create_text() {
+    const int handle = js_create_text();
+    diag::record(&diag::Counters::dom_nodes_created);
+    diag::record(&diag::Counters::dom_handles_acquired);
+    return Element(handle);
+}
 Element::Element(Element&& other) noexcept : handle_(std::exchange(other.handle_, 0)) {}
 Element& Element::operator=(Element&& other) noexcept {
     if (this != &other) {
@@ -122,49 +136,65 @@ Element& Element::operator=(Element&& other) noexcept {
 }
 Element::~Element() { release(); }
 void Element::release() noexcept {
-    if (handle_) js_release(std::exchange(handle_, 0));
+    if (handle_) {
+        js_release(std::exchange(handle_, 0));
+        diag::record(&diag::Counters::dom_handles_released);
+    }
 }
 bool Element::connected() const { return handle_ && js_connected(handle_); }
 void Element::text(std::string_view value) const {
     if (!handle_) throw std::logic_error("invalid DOM element handle");
     js_text(handle_, std::string(value).c_str());
+    diag::record(&diag::Counters::dom_text_writes);
 }
 void Element::attribute(std::string_view key, std::string_view value) const {
     if (!handle_) throw std::logic_error("invalid DOM element handle");
     js_attribute(handle_, std::string(key).c_str(), std::string(value).c_str());
+    diag::record(&diag::Counters::dom_attribute_writes);
 }
 void Element::property(std::string_view key, std::string_view value) const {
     if (!handle_) throw std::logic_error("invalid DOM element handle");
     js_property(handle_, std::string(key).c_str(), std::string(value).c_str());
+    diag::record(&diag::Counters::dom_property_writes);
 }
 void Element::boolean_property(std::string_view key, bool value) const {
     if (!handle_) throw std::logic_error("invalid DOM element handle");
     js_boolean_property(handle_, std::string(key).c_str(), value ? 1 : 0);
+    diag::record(&diag::Counters::dom_property_writes);
 }
 void Element::append_to(const Element& parent) const {
     if (!handle_ || !parent.handle_) throw std::logic_error("invalid DOM element handle");
     js_append(handle_, parent.handle_);
+    diag::record(&diag::Counters::dom_appends);
 }
 void Element::remove() const {
-    if (handle_) js_remove(handle_);
+    if (handle_) {
+        js_remove(handle_);
+        diag::record(&diag::Counters::dom_removes);
+    }
 }
 Subscription Element::on(std::string_view event, std::function<void()> callback) const {
     if (!handle_) throw std::logic_error("invalid DOM element handle");
     const int token = add_callback([cb = std::move(callback)](int) { cb(); });
     js_listen(handle_, std::string(event).c_str(), token);
+    diag::record(&diag::Counters::dom_listeners_created);
     return Subscription([token] {
         js_unsubscribe(token);
         callbacks.erase(token);
+        diag::record(&diag::Counters::dom_listeners_removed);
     });
 }
 Subscription Element::watch_connection(std::function<void(bool)> callback) const {
     if (!handle_) throw std::logic_error("invalid DOM element handle");
     const int token = add_callback([cb = std::move(callback)](int state) { cb(state != 0); });
     js_watch(handle_, token);
-    callback(connected());
-    return Subscription([token] {
+    diag::record(&diag::Counters::dom_listeners_created);
+    auto guard = Subscription([token] {
         js_unsubscribe(token);
         callbacks.erase(token);
+        diag::record(&diag::Counters::dom_listeners_removed);
     });
+    marlinspike_dispatch(token, connected() ? 1 : 0);
+    return guard;
 }
 } // namespace marlinspike::dom

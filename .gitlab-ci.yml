@@ -9,7 +9,7 @@ native-tests:
   script:
     - python3 -m unittest discover -s tests -p 'test_*.py' -v
     - python3 -m marlinspike_cli new ci-smoke --path /tmp
-    - cmake -S . -B build/native -G Ninja -DBUILD_TESTING=ON
+    - cmake -S . -B build/native -G Ninja -DBUILD_TESTING=ON -DMARLINSPIKE_DIAGNOSTICS=ON
     - cmake --build build/native --parallel 2
     - ctest --test-dir build/native --output-on-failure
     - cmake -S /tmp/ci-smoke -B build/scaffold -G Ninja -DMARLINSPIKE_SOURCE_DIR="$CI_PROJECT_DIR" -DBUILD_TESTING=ON
