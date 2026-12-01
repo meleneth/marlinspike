@@ -13,8 +13,8 @@ struct Bench {
     marlinspike::dom::Element root = marlinspike::dom::Element::query("#bench-root");
     marlinspike::dom::Element immediate = marlinspike::dom::Element::create("span");
     marlinspike::dom::Element batched = marlinspike::dom::Element::create("span");
-    marlinspike::Signal<int> direct_value{0};
-    marlinspike::Signal<int> batch_value{0};
+    marlinspike::Signal<int> direct_value{-1};
+    marlinspike::Signal<int> batch_value{-1};
     marlinspike::UpdateQueue updates{marlinspike::dom::post_microtask};
     marlinspike::Subscription direct_sub;
     marlinspike::Subscription batch_sub;
