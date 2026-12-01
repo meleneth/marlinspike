@@ -193,3 +193,33 @@ are deferred for state-to-DOM writes and immediate for DOM-to-state events.
 Existing same-element event handlers observe the updated model.
 The compiler rejects unsupported input types and conflicting value bindings.
 Numeric conversion, IME composition handling and multiple select remain future work.
+
+## Composition and hierarchical injection
+
+Models can accept `ComponentContext&` instead of `AppContext&`. Every
+generated view has its own provider scope, inherited by normal, conditional
+and keyed children. Application stores remain shared independently of providers.
+
+```cpp
+struct Theme { marlinspike::Signal<std::string> accent{"blue"}; };
+struct Panel {
+    explicit Panel(marlinspike::ComponentContext& ctx) { ctx.provide<Theme>(); }
+};
+struct Button {
+    Theme& theme;
+    explicit Button(marlinspike::ComponentContext& ctx) : theme(ctx.inject<Theme>()) {}
+};
+```
+
+Nearest providers shadow ancestors. `find<T>()` returns null for missing
+providers, `inject<T>()` throws, and duplicate local providers are rejected.
+Use distinct wrapper types for distinct values of the same underlying type.
+Providers survive explicit unmount with their owning model. Manually created
+views can receive the parent's provider scope as the second constructor argument.
+
+Use ordinary C++ composables (functions or RAII types).
+`ComponentContext::use(factory, args...)` passes the context to a factory.
+`CompositionScope::use<T>(args...)` owns a behavior object;
+`own(subscription)` owns effects and disconnects them before behavior destruction.
+Model-owned composition is not reset on unmount; use a new model or clear
+the scope explicitly if that is the desired lifetime.

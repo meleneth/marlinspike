@@ -108,7 +108,7 @@ class SpikeCompilerTest(unittest.TestCase):
             impl = (out / 'Parent.gen.cpp').read_text()
             self.assertIn('#include "Child.gen.hpp"', impl)
             self.assertEqual(impl.count('create_comment()'), 2)
-            self.assertIn('scope_b1.children.emplace<ChildView>(context_)', impl)
+            self.assertIn('scope_b1.children.emplace<ChildView>(context_, component_context_.providers())', impl)
             self.assertIn('model_.visible.subscribe', impl)
             self.assertIn('scope_ptr = &mount_scope', impl)
             self.assertIn('scope_ptr = &scope_b1', impl)

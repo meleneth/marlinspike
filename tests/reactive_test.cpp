@@ -145,3 +145,49 @@ TEST_CASE("emits tolerate disconnect during delivery") {
     event.emit(5);
     REQUIRE(seen == 5);
 }
+
+#include "marlinspike/composition.hpp"
+namespace {
+struct Theme { Signal<int> shade{1}; };
+struct ThemedModel {
+    Theme& theme;
+    explicit ThemedModel(ComponentContext& context) : theme(context.inject<Theme>()) {}
+};
+struct LocalBehavior {
+    Signal<int> count{0};
+    void increment() { count.set(count.get() + 1); }
+};
+}
+TEST_CASE("provider chains shadow without splitting application stores") {
+    auto app = std::make_shared<AppContext>();
+    ComponentContext root(app);
+    auto& theme = root.provide<Theme>();
+    ComponentContext left(app, root.providers()), right(app, root.providers());
+    auto& local = left.provide<Theme>();
+    ComponentContext nested(app, left.providers());
+    REQUIRE(&make_model<ThemedModel>(nested).theme == &local);
+    REQUIRE(&make_model<ThemedModel>(right).theme == &theme);
+    REQUIRE(&left.use_store<CartStore>() == &right.use_store<CartStore>());
+    REQUIRE_THROWS_AS(left.provide<Theme>(), std::logic_error);
+    ComponentContext isolated(app);
+    REQUIRE(isolated.find<Theme>() == nullptr);
+    REQUIRE_THROWS_AS(isolated.inject<Theme>(), std::logic_error);
+}
+TEST_CASE("provider lifetime is retained by descendants") {
+    auto app = std::make_shared<AppContext>();
+    auto parent = std::make_unique<ComponentContext>(app);
+    parent->provide<Theme>().shade.set(9);
+    ComponentContext child(app, parent->providers());
+    parent.reset();
+    REQUIRE(child.inject<Theme>().shade.get() == 9);
+}
+TEST_CASE("composition scope owns behavior and effects") {
+    CompositionScope scope;
+    auto& behavior = scope.use<LocalBehavior>();
+    int seen = 0;
+    scope.own(watch(behavior.count, [&](int n) { seen = n; }));
+    behavior.increment();
+    REQUIRE(seen == 1);
+    batch([&] { behavior.increment(); scope.clear(); });
+    REQUIRE(seen == 1);
+}

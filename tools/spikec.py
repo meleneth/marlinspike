@@ -203,7 +203,7 @@ def compile_component(source: Path, out: Path):
             attach(anchor, parent_index, ctx)
             lines.append(f'  using Rows_{n} = std::remove_cvref_t<decltype(model_.{collection}.get())>;')
             lines.append(f'  auto key_{n} = [](const auto& row) {{ return row.{key}; }};')
-            lines.append(f'  auto& list_{n} = {owner}.children.emplace<marlinspike::dom::KeyedView<{name}View, Rows_{n}, decltype(key_{n})>>(context_);')
+            lines.append(f'  auto& list_{n} = {owner}.children.emplace<marlinspike::dom::KeyedView<{name}View, Rows_{n}, decltype(key_{n})>>(context_, component_context_.providers());')
             lines.append(f'  auto refresh_for_{n} = [this, &{nodes}, &list_{n}, key_{n}] {{')
             lines.append(f'    list_{n}.reconcile(model_.{collection}.get(), key_{n}, {nodes}[{anchor}]);')
             lines.append('  };')
@@ -252,11 +252,11 @@ def compile_component(source: Path, out: Path):
             before_expr = ctx['before'] if parent_index is None else 'nullptr'
             bindings = [(k, v) for k, v in node.attrs.items() if k != 'is']
             if not bindings:
-                lines.append(f'  {owner}.children.emplace<{name}View>(context_).mount({parent_expr}, {before_expr});')
+                lines.append(f'  {owner}.children.emplace<{name}View>(context_, component_context_.providers()).mount({parent_expr}, {before_expr});')
                 return
             branch_number += 1
             child = f'child_{branch_number}'
-            lines.append(f'  auto& {child} = {owner}.children.emplace<{name}View>(context_);')
+            lines.append(f'  auto& {child} = {owner}.children.emplace<{name}View>(context_, component_context_.providers());')
             for key, value in bindings:
                 if not NAME.fullmatch(value or ''):
                     raise CompileError(f'{source}: component bindings require identifiers')
@@ -390,6 +390,7 @@ def compile_component(source: Path, out: Path):
 #include <marlinspike/mount_scope.hpp>
 #include <marlinspike/app_context.hpp>
 #include <marlinspike/component.hpp>
+#include <marlinspike/composition.hpp>
 #include <marlinspike/signal.hpp>
 #include <marlinspike/to_text.hpp>
 #include <stdexcept>
@@ -408,8 +409,11 @@ class {stem}View {{
 public:
     using Slot = std::function<void(const marlinspike::dom::Element&)>;
     {stem}View() : {stem}View(std::make_shared<marlinspike::AppContext>()) {{}}
-    explicit {stem}View(std::shared_ptr<marlinspike::AppContext> context)
-        : context_(std::move(context)), model_(marlinspike::make_model<{model}>(require_context(context_))) {{}}
+    explicit {stem}View(std::shared_ptr<marlinspike::AppContext> context,
+                        std::shared_ptr<marlinspike::ProviderScope> parent = {{}})
+        : context_(std::move(context)), component_context_(context_, std::move(parent)),
+          model_(marlinspike::make_model<{model}>(component_context_)) {{}}
+    marlinspike::ComponentContext& component_context() noexcept {{ return component_context_; }}
     marlinspike::AppContext& context() noexcept {{ return *context_; }}
     {stem}View(const {stem}View&) = delete;
     {stem}View& operator=(const {stem}View&) = delete;
@@ -432,11 +436,8 @@ public:
     }}
     ~{stem}View() {{ unmount(); }}
 private:
-    static marlinspike::AppContext& require_context(const std::shared_ptr<marlinspike::AppContext>& context) {{
-        if (!context) throw std::invalid_argument("null application context");
-        return *context;
-    }}
     std::shared_ptr<marlinspike::AppContext> context_;
+    marlinspike::ComponentContext component_context_;
     {model} model_;
     std::map<std::string, Slot> slots_;
     std::unique_ptr<marlinspike::dom::MountScope> scope_;
