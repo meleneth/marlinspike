@@ -13,14 +13,18 @@ public:
     std::vector<Subscription> subscriptions;
     OwnedChildren children;
     UpdateQueue updates{post_microtask};
-    MountScope() = default;
+    explicit MountScope(bool multiple_roots = false) : multiple_roots_(multiple_roots) {}
     MountScope(const MountScope&) = delete;
     MountScope& operator=(const MountScope&) = delete;
     ~MountScope() {
         subscriptions.clear();
         updates.cancel();
         children.clear();
-        if (!nodes.empty()) nodes.front().remove();
+        if (multiple_roots_) {
+            for (auto& node : nodes) node.remove();
+        } else if (!nodes.empty()) nodes.front().remove();
     }
+private:
+    bool multiple_roots_;
 };
 } // namespace marlinspike::dom

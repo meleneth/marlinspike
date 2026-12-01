@@ -223,3 +223,27 @@ Use ordinary C++ composables (functions or RAII types).
 `own(subscription)` owns effects and disconnects them before behavior destruction.
 Model-owned composition is not reset on unmount; use a new model or clear
 the scope explicitly if that is the desired lifetime.
+
+## Typed scoped slots and fallback content
+
+A slot may contain fallback markup (including reactive bindings), rendered
+only if no external renderer is supplied. Multiple fallback roots retain
+their own mount scope, leaving sibling indices stable.
+
+```haml
+%article
+  %slot(name="title")
+    %h2 {{ title }}
+  %slot
+    %p No content supplied
+```
+
+The existing `set_slot` callback remains available. For typed content,
+`set_scoped_slot(name, callback)` receives the target DOM element, the
+child's concrete C++ model, and its mount scope. Own any subscriptions or
+generated child views in that scope so they disconnect before DOM teardown.
+The callback runs once during mounting; reactive content must subscribe
+to the model signals explicitly. Slots remain root-scope-only (not inside
+conditional branches), and declarative parent-authored slot templates are
+not supported yet. Direct DOM nodes created manually by renderers are
+removed with the containing component.

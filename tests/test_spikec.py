@@ -84,10 +84,25 @@ class SpikeCompilerTest(unittest.TestCase):
             self.assertIn('slots_.find("default")', impl)
             self.assertNotIn('create("slot")', impl)
             self.assertIn('void set_slot', (out / 'Card.gen.hpp').read_text())
-            for markup in ['<slot/>', '<div><slot/><slot/></div>', '<div><slot>fallback</slot></div>']:
+            for markup in ['<slot/>', '<div><slot/><slot/></div>']:
                 source.write_text(f'<template>{markup}</template><script lang="cpp" model="Card">struct Card {{}};</script>')
                 with self.assertRaises(spikec.CompileError):
                     spikec.compile_component(source, out)
+
+    def test_slot_fallback_and_typed_renderer(self):
+        with tempfile.TemporaryDirectory() as base:
+            source = Path(base) / 'Card.spike'
+            source.write_text('<template><article><slot name="title"><h2>{{ title }}</h2><p>Default</p></slot><footer>{{ tail }}</footer></article></template><script lang="cpp" model="Card">struct Card {};</script>')
+            out = Path(base) / 'gen'
+            spikec.compile_component(source, out)
+            impl = (out / 'Card.gen.cpp').read_text()
+            header = (out / 'Card.gen.hpp').read_text()
+            self.assertIn('set_scoped_slot', header)
+            self.assertIn('scoped->second(nodes_[0], model_, mount_scope)', impl)
+            self.assertIn('children.emplace<marlinspike::dom::MountScope>(true)', impl)
+            self.assertIn('model_.title.subscribe', impl)
+            self.assertIn('nodes_[1].append_to(nodes_[0])', impl)
+            self.assertIn('model_.tail.subscribe', impl)
 
     def test_hyphenated_reactive_attribute(self):
         with tempfile.TemporaryDirectory() as base:

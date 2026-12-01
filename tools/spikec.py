@@ -274,13 +274,29 @@ def compile_component(source: Path, out: Path):
             lines.append(f'  {child}.mount({parent_expr}, {before_expr});')
             return
         if node.tag == 'slot':
-            if ctx is not root or parent_index is None or node.children or set(node.attrs) - {'name'}:
-                raise CompileError(f'{source}: slot must be empty, non-root, and outside conditional subtrees')
+            if ctx is not root or parent_index is None or set(node.attrs) - {'name'}:
+                raise CompileError(f'{source}: slot must be non-root and outside conditional subtrees')
             name = node.attrs.get('name', 'default')
             if not NAME.fullmatch(name or '') or name in slot_names:
                 raise CompileError(f'{source}: invalid or duplicate slot {name!r}')
             slot_names.add(name)
-            lines.append(f'  if (auto it = slots_.find({cpp_string(name)}); it != slots_.end()) it->second({nodes}[{parent_index}]);')
+            lines.append(f'  if (auto scoped = scoped_slots_.find({cpp_string(name)}); scoped != scoped_slots_.end()) scoped->second({nodes}[{parent_index}], model_, {owner});')
+            lines.append(f'  else if (auto it = slots_.find({cpp_string(name)}); it != slots_.end()) it->second({nodes}[{parent_index}]);')
+            if node.children:
+                lines.append('  else {')
+                # Fallback nodes need independent indices: later siblings must not
+                # depend on whether the slot renderer was provided.
+                branch_number += 1
+                n = branch_number
+                fallback = dict(index=0, nodes=f'nodes_s{n}', subs=f'subs_s{n}', scope=f'scope_s{n}', parent=f'parent_s{n}', before=f'before_s{n}', suffix=f's{n}_')
+                lines.append(f'  auto& {fallback["scope"]} = {owner}.children.emplace<marlinspike::dom::MountScope>(true);')
+                lines.append(f'  [[maybe_unused]] auto& {fallback["nodes"]} = {fallback["scope"]}.nodes;')
+                lines.append(f'  [[maybe_unused]] auto& {fallback["subs"]} = {fallback["scope"]}.subscriptions;')
+                lines.append(f'  auto& {fallback["parent"]} = {nodes}[{parent_index}];')
+                lines.append(f'  const marlinspike::dom::Element* {fallback["before"]} = nullptr;')
+                for content in node.children:
+                    emit(content, None, fallback)
+                lines.append('  }')
             return
         i = ctx['index']
         ctx['index'] += 1
@@ -408,6 +424,7 @@ namespace marlinspike::generated {{
 class {stem}View {{
 public:
     using Slot = std::function<void(const marlinspike::dom::Element&)>;
+    using ScopedSlot = std::function<void(const marlinspike::dom::Element&, {model}&, marlinspike::dom::MountScope&)>;
     {stem}View() : {stem}View(std::make_shared<marlinspike::AppContext>()) {{}}
     explicit {stem}View(std::shared_ptr<marlinspike::AppContext> context,
                         std::shared_ptr<marlinspike::ProviderScope> parent = {{}})
@@ -420,7 +437,14 @@ public:
     void set_slot(std::string name, Slot render) {{
         if (scope_) throw std::logic_error("slots must be set before mount");
         if (!render) throw std::invalid_argument("empty slot renderer");
+        scoped_slots_.erase(name);
         slots_.insert_or_assign(std::move(name), std::move(render));
+    }}
+    void set_scoped_slot(std::string name, ScopedSlot render) {{
+        if (scope_) throw std::logic_error("slots must be set before mount");
+        if (!render) throw std::invalid_argument("empty slot renderer");
+        slots_.erase(name);
+        scoped_slots_.insert_or_assign(std::move(name), std::move(render));
     }}
     {model}& model() noexcept {{ return model_; }}
     const {model}& model() const noexcept {{ return model_; }}
@@ -433,6 +457,7 @@ public:
     void unmount() {{
         scope_.reset();
         slots_.clear();
+        scoped_slots_.clear();
     }}
     ~{stem}View() {{ unmount(); }}
 private:
@@ -440,6 +465,7 @@ private:
     marlinspike::ComponentContext component_context_;
     {model} model_;
     std::map<std::string, Slot> slots_;
+    std::map<std::string, ScopedSlot> scoped_slots_;
     std::unique_ptr<marlinspike::dom::MountScope> scope_;
 }};
 }}
