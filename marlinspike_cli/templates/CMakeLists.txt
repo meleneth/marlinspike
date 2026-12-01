@@ -18,16 +18,11 @@ else()
   FetchContent_MakeAvailable(marlinspike)
 endif()
 
+marlinspike_add_application(__APP_TARGET__
+  src/main.cpp
+  COMPONENTS src/components/Counter.spike)
+
 if(EMSCRIPTEN)
-  add_executable(__APP_TARGET__ src/main.cpp)
-  target_link_libraries(__APP_TARGET__ PRIVATE marlinspike::dom)
-  set_target_properties(__APP_TARGET__ PROPERTIES
-    OUTPUT_NAME "app" SUFFIX ".js"
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/web")
-  target_link_options(__APP_TARGET__ PRIVATE
-    "-sMODULARIZE=1" "-sEXPORT_NAME=createMarlinspikeApp"
-    "-sALLOW_MEMORY_GROWTH=1" "-sENVIRONMENT=web"
-    "-sDISABLE_EXCEPTION_CATCHING=0")
   configure_file(web/index.html "${CMAKE_BINARY_DIR}/web/index.html" COPYONLY)
 endif()
 

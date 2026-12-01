@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""Deterministic .spike compiler. Emits C++ source/header + scoped CSS."""
+import argparse
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from pathlib import Path
+import json
+import re
+import sys
+
+BLOCK = re.compile(r'<(template|script|style)\b([^>]*)>(.*?)</\1\s*>', re.S | re.I)
+ATTR = re.compile(r'([\w-]+)\s*=\s*["\']([^"\']*)["\']')
+NAME = re.compile(r'^[A-Za-z_]\w*$')
+QUALIFIED = re.compile(r'^[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*$')
+BINDING = re.compile(r'\{\{\s*([A-Za-z_]\w*)\s*\}\}')
+
+
+class CompileError(ValueError):
+    pass
+
+
+@dataclass
+class Node:
+    tag: str
+    attrs: dict = field(default_factory=dict)
+    children: list = field(default_factory=list)
+    text: str = ''
+
+
+class TemplateParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.roots = []
+        self.stack = []
+
+    def handle_starttag(self, tag, attrs):
+        node = Node(tag, dict(attrs))
+        (self.stack[-1].children if self.stack else self.roots).append(node)
+        self.stack.append(node)
+
+    def handle_startendtag(self, tag, attrs):
+        node = Node(tag, dict(attrs))
+        (self.stack[-1].children if self.stack else self.roots).append(node)
+
+    def handle_endtag(self, tag):
+        if not self.stack or self.stack[-1].tag != tag:
+            raise CompileError(f'unexpected closing tag </{tag}>')
+        self.stack.pop()
+
+    def handle_data(self, data):
+        if self.stack:
+            self.stack[-1].text += data
+        elif data.strip():
+            raise CompileError('text outside template root')
+
+
+def haml_to_html(text):
+    """Small, explicitly bounded Haml-shaped structural syntax; not arbitrary Haml Ruby."""
+    output, stack = [], []
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith('-#'):
+            continue
+        indent = len(line) - len(line.lstrip(' '))
+        if indent % 2:
+            raise CompileError(f'haml:{lineno}: indentation must use multiples of two spaces')
+        depth = indent // 2
+        if depth > len(stack):
+            raise CompileError(f'haml:{lineno}: invalid indentation jump')
+        while len(stack) > depth:
+            output.append(f'</{stack.pop()}>')
+        body = line.strip()
+        match = re.fullmatch(r'%([a-zA-Z][\w-]*)((?:[.#][\w-]+)*)(?:\(([^)]*)\))?(?:\s+(.*))?', body)
+        if not match:
+            raise CompileError(f'haml:{lineno}: unsupported syntax {body!r}')
+        tag, suffix, raw_attrs, content = match.groups()
+        attrs = []
+        classes = re.findall(r'\.([\w-]+)', suffix)
+        ids = re.findall(r'#([\w-]+)', suffix)
+        if classes:
+            attrs.append(f'class="{" ".join(classes)}"')
+        if ids:
+            attrs.append(f'id="{ids[-1]}"')
+        if raw_attrs:
+            parts = re.findall(r'([@\w:-]+)\s*=\s*(["\'])(.*?)\2', raw_attrs)
+            if not parts or not re.fullmatch(r'\s*(?:[@\w:-]+\s*=\s*["\'].*?["\']\s*)+', raw_attrs):
+                raise CompileError(f'haml:{lineno}: attributes must use quoted key=value pairs')
+            attrs.extend(f'{key}="{value}"' for key, _, value in parts)
+        output.append(f'<{tag}{" " + " ".join(attrs) if attrs else ""}>')
+        if content:
+            if content.startswith('= '):
+                expression = content[2:].strip()
+                if not NAME.fullmatch(expression):
+                    raise CompileError(f'haml:{lineno}: binding must be a Signal identifier')
+                output.append('{{ ' + expression + ' }}')
+            else:
+                output.append(content)
+        stack.append(tag)
+    while stack:
+        output.append(f'</{stack.pop()}>')
+    return ''.join(output)
+
+
+def cpp_string(value):
+    return json.dumps(value, ensure_ascii=True)
+
+
+def scope_css(css, scope):
+    if not css.strip():
+        return ''
+    blocks = re.findall(r'([^{}]+)\{([^{}]*)\}', css)
+    if not blocks or re.sub(r'[^{}]+\{[^{}]*\}', '', css).strip():
+        raise CompileError('scoped CSS currently supports simple selector blocks (no nested at-rules)')
+    scoped = []
+    for selector, body in blocks:
+        selectors = []
+        for item in selector.split(','):
+            item = item.strip()
+            if item.startswith('@'):
+                raise CompileError('scoped CSS at-rules are not supported yet')
+            selectors.append(f'[data-spike-{scope}] {item}')
+            selectors.append(f'[data-spike-{scope}]{item}')
+        scoped.append(', '.join(selectors) + ' {' + body + '}')
+    return '\n'.join(scoped) + '\n'
+
+
+def compile_component(source: Path, out: Path):
+    text = source.read_text(encoding='utf8')
+    blocks = {}
+    for block in BLOCK.finditer(text):
+        kind, attrs, content = block.groups()
+        kind = kind.lower()
+        if kind in blocks:
+            raise CompileError(f'{source}: duplicate <{kind}> block')
+        blocks[kind] = (dict(ATTR.findall(attrs)), content.strip())
+    if not {'template', 'script'} <= blocks.keys():
+        raise CompileError(f'{source}: requires <template> and <script lang="cpp" model="..."><...>')
+    template_attrs, template = blocks['template']
+    script_attrs, code = blocks['script']
+    if script_attrs.get('lang') != 'cpp' or not QUALIFIED.fullmatch(script_attrs.get('model', '')):
+        raise CompileError(f'{source}: <script> requires lang="cpp" model="fully::qualified::Type"')
+    if template_attrs.get('lang', 'html') == 'haml':
+        template = haml_to_html(template)
+    elif template_attrs.get('lang', 'html') != 'html':
+        raise CompileError(f'{source}: template lang must be html or haml')
+    parser = TemplateParser()
+    parser.feed(template)
+    parser.close()
+    if parser.stack or len(parser.roots) != 1:
+        raise CompileError(f'{source}: template must contain exactly one balanced root element')
+    model = script_attrs['model']
+    stem = source.stem
+    if not NAME.fullmatch(stem):
+        raise CompileError(f'{source}: component filename must be a C++ identifier')
+    scope = stem.lower()
+    header = out / f'{stem}.gen.hpp'
+    impl = out / f'{stem}.gen.cpp'
+    cssfile = out / f'{stem}.css'
+    lines = ['#include ' + cpp_string(header.name), '#include <string>', '']
+    lines += [f'void marlinspike::generated::{stem}View::mount(const marlinspike::dom::Element& parent) {{',
+              '  if (!nodes_.empty()) throw std::logic_error("component already mounted");']
+    index = 0
+    def emit(node, parent_index=None):
+        nonlocal index
+        i = index
+        index += 1
+        lines.append(f'  nodes_.push_back(marlinspike::dom::Element::create({cpp_string(node.tag)}));')
+        if i == 0:
+            lines.append(f'  nodes_[{i}].attribute("data-spike-{scope}", "");')
+        for key, value in node.attrs.items():
+            if key.startswith('@'):
+                if key != '@click' or not NAME.fullmatch(value or ''):
+                    raise CompileError(f'{source}: currently supports @click="methodName"')
+                lines.append(f'  subscriptions_.push_back(nodes_[{i}].on("click", [this] {{ model_.{value}(); }}));')
+            else:
+                if not re.fullmatch(r'[\w:-]+', key) or value is None or '{{' in value:
+                    raise CompileError(f'{source}: unsupported attribute {key!r}')
+                lines.append(f'  nodes_[{i}].attribute({cpp_string(key)}, {cpp_string(value)});')
+        if node.children and node.text.strip():
+            raise CompileError(f'{source}: mixed text and child elements not yet supported')
+        if not node.children:
+            text = node.text.strip()
+            if text:
+                matches = list(BINDING.finditer(text))
+                remainder = BINDING.sub('', text)
+                if '{{' in remainder or '}}' in remainder:
+                    raise CompileError(f'{source}: binding expressions must be simple Signal identifiers')
+                if matches:
+                    parts = []
+                    offset = 0
+                    for match in matches:
+                        if match.start() > offset:
+                            parts.append(cpp_string(text[offset:match.start()]))
+                        parts.append(f'marlinspike::to_text(model_.{match.group(1)}.get())')
+                        offset = match.end()
+                    if offset < len(text):
+                        parts.append(cpp_string(text[offset:]))
+                    expression = ' + '.join(parts)
+                    lines.append(f'  auto refresh_{i} = [this] {{ nodes_[{i}].text({expression}); }};')
+                    for signal in dict.fromkeys(match.group(1) for match in matches):
+                        lines.append(f'  subscriptions_.push_back(model_.{signal}.subscribe([refresh_{i}](const auto&) {{ refresh_{i}(); }}, false));')
+                    lines.append(f'  refresh_{i}();')
+                else:
+                    lines.append(f'  nodes_[{i}].text({cpp_string(text)});')
+        lines.append(f'  nodes_[{i}].append_to(' + (f'nodes_[{parent_index}]' if parent_index is not None else 'parent') + ');')
+        for child in node.children:
+            emit(child, i)
+    emit(parser.roots[0])
+    lines.append('}')
+    header_text = f'''#pragma once
+#include <marlinspike/dom.hpp>
+#include <marlinspike/signal.hpp>
+#include <marlinspike/to_text.hpp>
+#include <stdexcept>
+#include <vector>
+#include <utility>
+
+#line 1 "{source.as_posix()}"
+{code}
+
+namespace marlinspike::generated {{
+class {stem}View {{
+public:
+    {model}& model() noexcept {{ return model_; }}
+    const {model}& model() const noexcept {{ return model_; }}
+    void mount(const marlinspike::dom::Element& parent);
+private:
+    {model} model_{{}};
+    std::vector<marlinspike::dom::Element> nodes_;
+    std::vector<marlinspike::Subscription> subscriptions_;
+}};
+}}
+'''
+    css_attrs, css = blocks.get('style', ({}, ''))
+    if css_attrs and set(css_attrs) != {'scoped'}:
+        raise CompileError(f'{source}: only scoped CSS supported')
+    out.mkdir(parents=True, exist_ok=True)
+    for path, content in [(header, header_text), (impl, '\n'.join(lines) + '\n'), (cssfile, scope_css(css, scope))]:
+        if not path.exists() or path.read_text(encoding='utf8') != content:
+            path.write_text(content, encoding='utf8')
+
+
+def main(argv=None):
+    cli = argparse.ArgumentParser()
+    cli.add_argument('--input', type=Path)
+    cli.add_argument('--out', type=Path)
+    cli.add_argument('--bundle', nargs='+', type=Path)
+    cli.add_argument('--output', type=Path)
+    args = cli.parse_args(argv)
+    try:
+        if args.bundle is not None:
+            if args.output is None:
+                cli.error('--bundle needs --output')
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text('\n'.join(p.read_text(encoding='utf8') for p in args.bundle), encoding='utf8')
+        elif args.input and args.out:
+            compile_component(args.input.resolve(), args.out.resolve())
+        else:
+            cli.error('provide --input/--out or --bundle/--output')
+    except (CompileError, OSError) as exc:
+        print(f'spikec: {exc}', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

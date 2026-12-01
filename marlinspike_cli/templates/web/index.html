@@ -4,23 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>__APP_NAME__ | Marlinspike</title>
-  <style>
-    :root { color-scheme: dark; font: 16px system-ui, sans-serif; }
-    body { max-width: 38rem; margin: 10vh auto; padding: 2rem; background: #121b20; color: #e7f4ef; }
-    button { font: inherit; padding: .7rem 1rem; cursor: pointer; margin-right: .5rem; }
-    #count { font-size: 2rem; }
-  </style>
+  <link rel="stylesheet" href="./components.css">
+  <style>:root { color-scheme: dark; font: 16px system-ui, sans-serif; } body { max-width: 38rem; margin: 10vh auto; padding: 2rem; background: #121b20; color: #e7f4ef; } button { font: inherit; padding: .7rem 1rem; cursor: pointer; }</style>
 </head>
 <body>
   <h1>__APP_NAME__</h1>
   <p>Built with C++20 + Marlinspike + WebAssembly.</p>
-  <p id="count">Loading...</p>
-  <button id="increment">Increment</button>
-  <button id="reset">Reset</button>
+  <main id="app"></main>
   <script src="./app.js"></script>
   <script>
     createMarlinspikeApp().catch(error => {
-      document.querySelector('#count').textContent = String(error);
+      document.querySelector('#app').textContent = String(error);
       console.error(error);
     });
   </script>

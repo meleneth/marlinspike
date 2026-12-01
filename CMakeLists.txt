@@ -1,6 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
 project(marlinspike VERSION 0.1.0 LANGUAGES CXX)
-
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
@@ -19,11 +18,15 @@ if(EMSCRIPTEN)
   set_target_properties(marlinspike_dom PROPERTIES EXPORT_NAME dom)
 endif()
 
+set(MARLINSPIKE_COMPILER "${PROJECT_SOURCE_DIR}/tools/spikec.py")
+include(cmake/MarlinspikeComponents.cmake)
+
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(FILES tools/spikec.py DESTINATION ${CMAKE_INSTALL_DATADIR}/marlinspike)
+install(FILES cmake/MarlinspikeComponents.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/marlinspike)
 install(TARGETS marlinspike_core EXPORT marlinspikeTargets)
 if(EMSCRIPTEN)
-  install(TARGETS marlinspike_dom EXPORT marlinspikeTargets
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  install(TARGETS marlinspike_dom EXPORT marlinspikeTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 endif()
 install(EXPORT marlinspikeTargets NAMESPACE marlinspike::
   FILE marlinspikeTargets.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/marlinspike)
@@ -40,7 +43,6 @@ install(FILES
 
 if(PROJECT_IS_TOP_LEVEL)
   include(CTest)
-
   if(EMSCRIPTEN)
     add_executable(marlinspike_demo examples/counter.cpp)
     target_link_libraries(marlinspike_demo PRIVATE marlinspike::dom)
@@ -53,7 +55,6 @@ if(PROJECT_IS_TOP_LEVEL)
       "-sDISABLE_EXCEPTION_CATCHING=0")
     configure_file(web/index.html "${CMAKE_BINARY_DIR}/web/index.html" COPYONLY)
   endif()
-
   if(BUILD_TESTING AND NOT EMSCRIPTEN)
     include(FetchContent)
     find_package(Catch2 3 QUIET)

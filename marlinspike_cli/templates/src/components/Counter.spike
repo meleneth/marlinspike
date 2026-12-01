@@ -1,0 +1,16 @@
+<template lang="haml">
+%section.counter
+  %h2 Marlinspike counter
+  %p.count Count: {{ value }}
+  %button(@click="increment") Increment
+  %button(@click="reset") Reset
+</template>
+
+<script lang="cpp" model="app::Counter">
+#include "counter.hpp"
+</script>
+
+<style scoped>
+.count { font-size: 2rem; font-weight: bold; }
+.counter { display: grid; gap: 1rem; justify-items: start; }
+</style>
