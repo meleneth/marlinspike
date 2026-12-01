@@ -5,15 +5,16 @@ native-tests:
   image: gcc:14
   before_script:
     - apt-get update -qq
-    - apt-get install -y -qq cmake ninja-build git ca-certificates
+    - apt-get install -y -qq cmake ninja-build git ca-certificates python3 python3-pip
   script:
-    - cmake -S . -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+    - python3 -m unittest discover -s tests -p 'test_generator.py' -v
+    - python3 -m marlinspike_cli new ci-smoke --path /tmp
+    - cmake -S . -B build/native -G Ninja -DBUILD_TESTING=ON
     - cmake --build build/native --parallel 2
     - ctest --test-dir build/native --output-on-failure
-  cache:
-    key: catch2-v3
-    paths:
-      - build/native/_deps/
+    - cmake -S /tmp/ci-smoke -B build/scaffold -G Ninja -DMARLINSPIKE_SOURCE_DIR="$CI_PROJECT_DIR" -DBUILD_TESTING=ON
+    - cmake --build build/scaffold --parallel 2
+    - ctest --test-dir build/scaffold --output-on-failure
 
 wasm-demo:
   stage: build
@@ -23,7 +24,13 @@ wasm-demo:
     - cmake --build build/wasm --parallel 2
     - test -s build/wasm/web/marlinspike.js
     - test -s build/wasm/web/marlinspike.wasm
+    - python3 -m marlinspike_cli new wasm-smoke --path /tmp
+    - emcmake cmake -S /tmp/wasm-smoke -B build/wasm-scaffold -DMARLINSPIKE_SOURCE_DIR="$CI_PROJECT_DIR" -DBUILD_TESTING=OFF
+    - cmake --build build/wasm-scaffold --parallel 2
+    - test -s build/wasm-scaffold/web/app.js
+    - test -s build/wasm-scaffold/web/app.wasm
   artifacts:
     paths:
       - build/wasm/web/
+      - build/wasm-scaffold/web/
     expire_in: 1 week

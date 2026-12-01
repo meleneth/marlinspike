@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "marlinspike-cli"
+version = "0.1.0"
+description = "Generate C++20/WebAssembly projects using Marlinspike"
+requires-python = ">=3.10"
+
+[project.scripts]
+marlinspike = "marlinspike_cli.cli:main"
+
+[tool.setuptools.package-data]
+marlinspike_cli = ["templates/**/*"]

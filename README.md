@@ -1,41 +1,56 @@
 # Marlinspike
 
-C++20 tools for doing more with less code in browser-hosted WebAssembly programs. The browser is the renderer; C++ owns application behavior.
+**A C++20 library for expressive, browser-hosted WebAssembly programs.** No JavaScript application framework or virtual DOM required. Native C++ owns the behavior; the browser handles rendering, CSS, layout, accessibility, and events.
 
-## First vertical slice
+## New application in one command
 
-- **Signal<T>**: synchronous observable state with immediately delivered values and move-only RAII subscriptions.
-- **dom::Element**: typed, move-only browser DOM handles with creation, selection, text/attribute updates, append/remove, event subscriptions, and connectivity observation.
-- **Lifecycle semantics**: removal from the DOM is *detachment*, not object destruction. `watch_connection` observes both detachment and reattachment via `MutationObserver`. Callback subscriptions unsubscribe in their destructor.
-- **Counter**: a browser demo where the DOM button increments a C++ signal and the signal updates DOM text. No UI framework or virtual DOM.
-- **Native Catch2 tests** for signal lifetime and cancellation.
+Install the project generator (Python 3.10+, used only at scaffolding time):
 
-## Native tests
+```sh
+python3 -m pip install 'git+https://github.com/meleneth/marlinspike.git'
+marlinspike new hello-browser
+cd hello-browser
+```
 
-Requires CMake 3.24+, C++20 compiler, network access to fetch Catch2 3.8.1 (or an existing Catch2 v3 installation).
+You get a standalone CMake app with a working Wasm counter, HTML page, testable browser-independent C++ logic, and generated Catch2 tests.
+
+```sh
+cmake -S . -B build/native
+cmake --build build/native -j
+ctest --test-dir build/native --output-on-failure
+```
+
+To compile for the browser (activate the Emscripten SDK first):
+
+```sh
+emcmake cmake -S . -B build/wasm -DBUILD_TESTING=OFF
+cmake --build build/wasm -j
+python3 -m http.server 8000 -d build/wasm/web
+```
+
+Open http://localhost:8000/ to try the counter. No global generator installation is necessary when developing Marlinspike itself: `python3 -m marlinspike_cli new hello-browser` works from the library repository checkout.
+
+The generated CMake project consumes Marlinspike via CMake FetchContent. It supports a local checkout override (`-DMARLINSPIKE_SOURCE_DIR=/path/to/marlinspike`) and revision pinning (`-DMARLINSPIKE_GIT_TAG=<tag-or-sha>`). `main` is the default until versioned releases are available; **pin a revision for production builds**.
+
+## Library consumers
+
+Use the exported CMake targets `marlinspike::core` on native or Wasm builds and `marlinspike::dom` on Emscripten/browser builds. The CMake package supports `install()` and downstream `find_package(marlinspike CONFIG REQUIRED)`, or direct `FetchContent`/`add_subdirectory` inclusion. The core itself is dependency-free at runtime.
+
+```cpp
+marlinspike::Signal<int> count{0};
+auto render = count.subscribe([&](int n) { label.text(std::to_string(n)); });
+auto clicks = button.on("click", [&] { count.set(count.get() + 1); });
+```
+
+The resulting `Subscription` objects provide RAII cleanup. DOM handles hold opaque JavaScript objects, not raw pointers. Removal from the DOM means detachment, not destruction. `watch_connection()` observes attachment changes using a `MutationObserver`. The browser bridge is currently single-threaded.
+
+## Repository development
 
 ```sh
 cmake -S . -B build/native -DBUILD_TESTING=ON
 cmake --build build/native -j
 ctest --test-dir build/native --output-on-failure
+python3 -m unittest discover -s tests -p 'test_generator.py' -v
 ```
 
-## Browser demo
-
-Requires an installed, activated Emscripten SDK.
-
-```sh
-emcmake cmake -S . -B build/wasm -DBUILD_TESTING=OFF
-cmake --build build/wasm -j
-python3 -m http.server -d build/wasm/web 8000
-```
-
-Open http://localhost:8000/ . Serve over HTTP rather than opening the HTML file directly because browsers restrict loading Wasm from file URLs.
-
-## Design boundaries
-
-The browser's DOM has JavaScript garbage-collection semantics. A DOM handle retained in Wasm keeps an element reachable even when it is detached. Element handles are not native C++ pointers. Detach notifications occur asynchronously at mutation-observer delivery; they do **not** prove destruction. Application-owned objects should use explicit ownership/RAII.
-
-The initial interop layer is deliberately small. There is no claim of thread safety, automatic component ownership, DOM GC notification, virtual DOM, or production-grade lifecycle scheduling. The event callback registry is main-thread only. Subscriptions should not outlive their owning runtime.
-
-GitLab CI builds native tests and a Wasm browser artifact. **GitLab must be configured to mirror/import the GitHub repository** for that pipeline to execute; a GitHub push alone will not automatically run GitLab CI.
+GitLab CI tests the library and **also generates and builds a fresh consumer app** on native and Emscripten. Since the source repository is on GitHub, the GitLab project must mirror/import it for GitLab pipelines to execute.
