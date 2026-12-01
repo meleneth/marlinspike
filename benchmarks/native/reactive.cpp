@@ -28,7 +28,8 @@ static void BatchedDiamond(benchmark::State& state) {
         batch([&] {
             for (int i = 0; i < state.range(0); ++i) source.set(value = (value + 1) % 1000000);
         });
-        benchmark::DoNotOptimize(total.get());
+        auto result = total.get();
+        benchmark::DoNotOptimize(result);
     }
     state.SetItemsProcessed(state.iterations() * state.range(0));
 }
