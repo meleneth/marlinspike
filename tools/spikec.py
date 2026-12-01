@@ -169,7 +169,7 @@ def compile_component(source: Path, out: Path):
             raise CompileError(f'{source}: bindings must reference a named Signal<T>')
         identity = (ctx['scope'], callback)
         key = binding_keys.setdefault(identity, len(binding_keys))
-        lines.append(f'  {ctx["subs"]}.push_back(model_.{signal}.subscribe([this, {callback}](const auto&) {{ {ctx["scope"]}.updates.enqueue({key}, {callback}); }}, false));')
+        lines.append(f'  {ctx["subs"]}.push_back(model_.{signal}.subscribe([{callback}, scope_ptr = &{ctx["scope"]}](const auto&) {{ scope_ptr->updates.enqueue({key}, {callback}); }}, false));')
 
     def attach(i, parent_index, ctx):
         nodes = ctx['nodes']
