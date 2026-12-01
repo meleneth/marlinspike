@@ -159,6 +159,7 @@ def compile_component(source: Path, out: Path):
     lines += [f'void marlinspike::generated::{stem}View::mount(const marlinspike::dom::Element& parent) {{',
               '  if (!nodes_.empty()) throw std::logic_error("component already mounted");']
     index = 0
+    slot_names = set()
     def bind_signal(signal, callback):
         if not NAME.fullmatch(signal):
             raise CompileError(f'{source}: bindings must reference a named Signal<T>')
@@ -167,6 +168,15 @@ def compile_component(source: Path, out: Path):
     def emit(node, parent_index=None):
         nonlocal index
         if node.tag == '#text' and not node.text.strip():
+            return
+        if node.tag == 'slot':
+            if parent_index is None or node.children or set(node.attrs) - {'name'}:
+                raise CompileError(f'{source}: slot must be an empty non-root element with optional name')
+            name = node.attrs.get('name', 'default')
+            if not NAME.fullmatch(name or '') or name in slot_names:
+                raise CompileError(f'{source}: invalid or duplicate slot {name!r}')
+            slot_names.add(name)
+            lines.append(f'  if (auto it = slots_.find({cpp_string(name)}); it != slots_.end()) it->second(nodes_[{parent_index}]);')
             return
         i = index
         index += 1
@@ -214,14 +224,15 @@ def compile_component(source: Path, out: Path):
                     property_name = key[1:]
                     if not re.fullmatch(r'[a-zA-Z][\w-]*', property_name) or not NAME.fullmatch(value or ''):
                         raise CompileError(f'{source}: invalid reactive attribute {key}={value!r}')
+                    callback_name = property_name.replace('-', '_')
                     if property_name in ('disabled', 'checked', 'required', 'readOnly', 'multiple'):
-                        lines.append(f'  auto refresh_attr_{i}_{property_name} = [this] {{ nodes_[{i}].boolean_property({cpp_string(property_name)}, model_.{value}.get()); }};')
+                        lines.append(f'  auto refresh_attr_{i}_{callback_name} = [this] {{ nodes_[{i}].boolean_property({cpp_string(property_name)}, model_.{value}.get()); }};')
                     elif property_name in ('value',):
-                        lines.append(f'  auto refresh_attr_{i}_{property_name} = [this] {{ nodes_[{i}].property({cpp_string(property_name)}, marlinspike::to_text(model_.{value}.get())); }};')
+                        lines.append(f'  auto refresh_attr_{i}_{callback_name} = [this] {{ nodes_[{i}].property({cpp_string(property_name)}, marlinspike::to_text(model_.{value}.get())); }};')
                     else:
-                        lines.append(f'  auto refresh_attr_{i}_{property_name} = [this] {{ nodes_[{i}].attribute({cpp_string(property_name)}, marlinspike::to_text(model_.{value}.get())); }};')
-                    bind_signal(value, f'refresh_attr_{i}_{property_name}')
-                    lines.append(f'  refresh_attr_{i}_{property_name}();')
+                        lines.append(f'  auto refresh_attr_{i}_{callback_name} = [this] {{ nodes_[{i}].attribute({cpp_string(property_name)}, marlinspike::to_text(model_.{value}.get())); }};')
+                    bind_signal(value, f'refresh_attr_{i}_{callback_name}')
+                    lines.append(f'  refresh_attr_{i}_{callback_name}();')
                 else:
                     if not re.fullmatch(r'[\w:-]+', key) or value is None or '{{' in value:
                         raise CompileError(f'{source}: unsupported attribute {key!r}')
@@ -238,6 +249,9 @@ def compile_component(source: Path, out: Path):
 #include <stdexcept>
 #include <vector>
 #include <utility>
+#include <functional>
+#include <map>
+#include <string>
 
 #line 1 "{source.as_posix()}"
 {code}
@@ -245,15 +259,26 @@ def compile_component(source: Path, out: Path):
 namespace marlinspike::generated {{
 class {stem}View {{
 public:
+    using Slot = std::function<void(const marlinspike::dom::Element&)>;
+    {stem}View() = default;
+    {stem}View(const {stem}View&) = delete;
+    {stem}View& operator=(const {stem}View&) = delete;
+    void set_slot(std::string name, Slot render) {{
+        if (!nodes_.empty()) throw std::logic_error("slots must be set before mount");
+        if (!render) throw std::invalid_argument("empty slot renderer");
+        slots_.insert_or_assign(std::move(name), std::move(render));
+    }}
     {model}& model() noexcept {{ return model_; }}
     const {model}& model() const noexcept {{ return model_; }}
     void mount(const marlinspike::dom::Element& parent);
     ~{stem}View() {{
         subscriptions_.clear();
+        slots_.clear();
         if (!nodes_.empty()) nodes_.front().remove();
     }}
 private:
     {model} model_{{}};
+    std::map<std::string, Slot> slots_;
     std::vector<marlinspike::dom::Element> nodes_;
     std::vector<marlinspike::Subscription> subscriptions_;
 }};

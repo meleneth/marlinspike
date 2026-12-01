@@ -69,3 +69,30 @@ class SpikeCompilerTest(unittest.TestCase):
             source.write_text('''<template><div>{{ a + b }}</div></template><script lang="cpp" model="app::Bad">struct Bad{};</script>''')
             with self.assertRaises(spikec.CompileError):
                 spikec.compile_component(source, Path(base) / 'gen')
+
+    def test_named_and_default_slots(self):
+        with tempfile.TemporaryDirectory() as base:
+            source = Path(base) / 'Card.spike'
+            source.write_text('<template><article><header><slot name="title"/></header><slot/><footer>End</footer></article></template><script lang="cpp" model="Card">struct Card {};</script>')
+            out = Path(base) / 'gen'
+            spikec.compile_component(source, out)
+            impl = (out / 'Card.gen.cpp').read_text()
+            self.assertIn('slots_.find("title")', impl)
+            self.assertIn('it->second(nodes_[1])', impl)
+            self.assertIn('slots_.find("default")', impl)
+            self.assertNotIn('create("slot")', impl)
+            self.assertIn('void set_slot', (out / 'Card.gen.hpp').read_text())
+            for markup in ['<slot/>', '<div><slot/><slot/></div>', '<div><slot>fallback</slot></div>']:
+                source.write_text(f'<template>{markup}</template><script lang="cpp" model="Card">struct Card {{}};</script>')
+                with self.assertRaises(spikec.CompileError):
+                    spikec.compile_component(source, out)
+
+    def test_hyphenated_reactive_attribute(self):
+        with tempfile.TemporaryDirectory() as base:
+            source = Path(base) / 'Button.spike'
+            source.write_text('<template><button :aria-label="label">Go</button></template><script lang="cpp" model="Button">struct Button {};</script>')
+            out = Path(base) / 'gen'
+            spikec.compile_component(source, out)
+            impl = (out / 'Button.gen.cpp').read_text()
+            self.assertIn('refresh_attr_0_aria_label', impl)
+            self.assertIn('attribute("aria-label"', impl)
