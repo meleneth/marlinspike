@@ -1,0 +1,13 @@
+<template lang="haml">
+%section
+  %h2 Keyed list
+  %button(@click="append") Append
+  %button(@click="reverse") Reverse
+  %button(@click="remove_first") Remove first
+  %button(@click="clear") Clear
+  %ul
+    %m-component(is="KeyedRow" m-for="rows" key="id")
+</template>
+<script lang="cpp" model="app::KeyedDemo">
+#include "keyed_demo.hpp"
+</script>

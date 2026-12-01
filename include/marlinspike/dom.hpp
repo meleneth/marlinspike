@@ -30,6 +30,8 @@ public:
     void boolean_property(std::string_view key, bool value) const;
     void append_to(const Element& parent) const;
     void insert_before(const Element& anchor) const;
+    // Move into a detached container for mounting, or into the real parent.
+    // The existing handle and element identity are preserved.
     void remove() const;
     // Callback receives new connectivity state. Initial state delivered immediately.
     Subscription watch_connection(std::function<void(bool)> callback) const;

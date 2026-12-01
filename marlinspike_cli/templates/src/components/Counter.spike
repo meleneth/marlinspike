@@ -8,6 +8,7 @@
   %button(@click="toggle_hint") Toggle hint
   %section(m-if="show_hint")
     %m-component(is="LocalCounter")
+  %m-component(is="KeyedDemo")
   %p End of counter
 </template>
 

@@ -20,7 +20,7 @@ endif()
 
 marlinspike_add_application(__APP_TARGET__
   src/main.cpp
-  COMPONENTS src/components/Counter.spike src/components/LocalCounter.spike)
+  COMPONENTS src/components/Counter.spike src/components/LocalCounter.spike src/components/KeyedDemo.spike src/components/KeyedRow.spike)
 
 if(EMSCRIPTEN)
   configure_file(web/index.html "${CMAKE_BINARY_DIR}/web/index.html" COPYONLY)

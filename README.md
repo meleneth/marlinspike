@@ -66,7 +66,7 @@ Generated projects include Catch2 tests for the C++ model, independent of the br
 
 The first SFC compiler supports `{{ signal }}` text interpolation, reactive `:title="signal"` / `:value="signal"` attributes, boolean DOM properties such as `:disabled="signal"`, and `m-show="signal"` for visibility (without destroying the DOM element). Events support named C++ methods for `@click`, `@input`, `@change`, and `@submit` (no event argument or automatic preventDefault yet). HTML text and nested elements retain their source order. Generated component destructors unsubscribe before removing their mounted DOM root. These are deliberately limited bindings to C++ Signal<T> fields rather than arbitrary C++ expressions.
 
-`m-show` controls the DOM `hidden` property; unlike conditional mounting it preserves element identity, subscriptions, and state. CSS rules that explicitly override the browser's hidden display behavior may still make a hidden element visible. Keyed list reconciliation is not implemented yet.
+`m-show` controls the DOM `hidden` property; unlike conditional mounting it preserves element identity, subscriptions, and state. CSS rules that explicitly override the browser's hidden display behavior may still make a hidden element visible. Keyed list reconciliation is available through m-component with m-for and key.
 
 ## Component composition: render slots
 
@@ -93,3 +93,23 @@ Views expose `mounted()` and `unmount()`. Explicit unmount preserves the view's
 own model but clears its slots, children, subscriptions and DOM handles.
 Externally owned render-slot children still require external lifecycle management.
 The generated starter demonstrates both m-show and m-if using Toggle hint.
+
+## Keyed iteration
+
+```haml
+%ul
+  %m-component(is="Row" m-for="rows" key="id")
+```
+
+The parent exposes a Signal<std::vector<RowData>> named rows, and each row
+has a stable, unique, orderable id. The child model implements
+`void update(const RowData&)` to refresh reactive properties without resetting
+local state. All component files must be registered in CMake.
+The keyed collection preserves component and DOM identity, destroys deleted
+children, rejects duplicate keys before mutation, and minimizes moves using
+a longest increasing subsequence of the previous order. New views mount in
+detached containers before insertion. Child update must be idempotent and must
+not recursively reconcile the same list. New children receive update before
+mount and once again during reconciliation. This first version supports
+component iteration, not arbitrary inline loop variables or nested loop expressions.
+The generated starter includes a keyed demo with independent click counts.

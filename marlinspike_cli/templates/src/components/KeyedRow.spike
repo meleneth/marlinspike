@@ -1,0 +1,8 @@
+<template lang="haml">
+%li
+  %span {{ label }}
+  %button(@click="increment") Local clicks: {{ clicks }}
+</template>
+<script lang="cpp" model="app::KeyedRow">
+#include "keyed_demo.hpp"
+</script>

@@ -47,3 +47,10 @@ lifecycle correctness tests. The generated starter exercises conditional mountin
 and a stateful nested component. Native ownership tests exercise 1,000 owned
 subscriptions and retry after failed construction. Browser runtime verification
 and keyed reconciliation remain next steps.
+
+## Slice 4: keyed collections
+
+Native tests cover identity, insertion, deletion, duplicate keys, and a
+1,000-row swap. The generated starter exercises actual list operations.
+Coarse browser workloads are the next meaningful performance target;
+no timing thresholds are introduced here.

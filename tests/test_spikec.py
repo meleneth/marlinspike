@@ -120,3 +120,21 @@ class SpikeCompilerTest(unittest.TestCase):
                 source.write_text(f'<template>{markup}</template><script lang="cpp" model="Parent">struct Parent {{}};</script>')
                 with self.assertRaises(spikec.CompileError):
                     spikec.compile_component(source, Path(base) / 'gen')
+
+    def test_keyed_component_iteration(self):
+        with tempfile.TemporaryDirectory() as base:
+            source = Path(base) / 'List.spike'
+            source.write_text('<template><ul><m-component is="Row" m-for="rows" key="id"/></ul></template><script lang="cpp" model="List">struct List {};</script>')
+            out = Path(base) / 'gen'
+            spikec.compile_component(source, out)
+            impl = (out / 'List.gen.cpp').read_text()
+            self.assertIn('KeyedView<RowView, Rows_1', impl)
+            self.assertIn('return row.id;', impl)
+            self.assertIn('model_.rows.subscribe', impl)
+            self.assertIn('list_1.reconcile(model_.rows.get()', impl)
+            self.assertIn('create_comment()', impl)
+            self.assertIn('const marlinspike::dom::Element& root()', (out / 'List.gen.hpp').read_text())
+            for markup in ['<m-component is="Row" m-for="rows" key="id"/>', '<ul><m-component is="Row" m-for="rows"/></ul>', '<ul><li m-for="rows" key="id"/></ul>', '<ul><m-component is="Row" m-for="rows" key="id" m-if="visible"/></ul>']:
+                source.write_text(f'<template>{markup}</template><script lang="cpp" model="List">struct List {{}};</script>')
+                with self.assertRaises(spikec.CompileError):
+                    spikec.compile_component(source, out)

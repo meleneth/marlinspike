@@ -160,6 +160,7 @@ def compile_component(source: Path, out: Path):
     root = dict(index=0, nodes='nodes_', subs='subscriptions_', scope='mount_scope', parent='parent', before='before', suffix='')
     branch_number = 0
     slot_names = set()
+    has_keyed = False
 
     def bind_signal(signal, callback, ctx):
         if not NAME.fullmatch(signal):
@@ -175,9 +176,35 @@ def compile_component(source: Path, out: Path):
             lines.append(f'  {nodes}[{i}].append_to({nodes}[{parent_index}]);')
 
     def emit(node, parent_index=None, ctx=root):
-        nonlocal branch_number
+        nonlocal branch_number, has_keyed
         nodes, subs, owner, suffix = ctx['nodes'], ctx['subs'], ctx['scope'], ctx['suffix']
         if node.tag == '#text' and not node.text.strip():
+            return
+        if 'm-for' in node.attrs:
+            name = node.attrs.get('is') or ''
+            collection = node.attrs.get('m-for') or ''
+            key = node.attrs.get('key') or ''
+            if (parent_index is None or node.tag != 'm-component' or node.children
+                or set(node.attrs) != {'is', 'm-for', 'key'}
+                or not all(NAME.fullmatch(value) for value in (name, collection, key))
+                or name == stem):
+                raise CompileError(f'{source}: m-for requires a non-root empty m-component with is, m-for and key identifiers')
+            has_keyed = True
+            includes.add(name)
+            anchor = ctx['index']
+            ctx['index'] += 1
+            branch_number += 1
+            n = branch_number
+            lines.append(f'  {nodes}.push_back(marlinspike::dom::Element::create_comment());')
+            attach(anchor, parent_index, ctx)
+            lines.append(f'  using Rows_{n} = std::remove_cvref_t<decltype(model_.{collection}.get())>;')
+            lines.append(f'  auto key_{n} = [](const auto& row) {{ return row.{key}; }};')
+            lines.append(f'  auto& list_{n} = {owner}.children.emplace<marlinspike::dom::KeyedView<{name}View, Rows_{n}, decltype(key_{n})>>();')
+            lines.append(f'  auto refresh_for_{n} = [this, &{nodes}, &list_{n}, key_{n}] {{')
+            lines.append(f'    list_{n}.reconcile(model_.{collection}.get(), key_{n}, {nodes}[{anchor}]);')
+            lines.append('  };')
+            bind_signal(collection, f'refresh_for_{n}', ctx)
+            lines.append(f'  refresh_for_{n}();')
             return
         if 'm-if' in node.attrs:
             if parent_index is None:
@@ -297,6 +324,7 @@ def compile_component(source: Path, out: Path):
         raise CompileError(f'{source}: root must be an element')
     emit(parser.roots[0])
     lines = (['#include ' + cpp_string(header.name), '#include <string>']
+             + (['#include <marlinspike/keyed_view.hpp>'] if has_keyed else [])
              + ['#include ' + cpp_string(name + '.gen.hpp') for name in sorted(includes)]
              + ['', f'void marlinspike::generated::{stem}View::mount(const marlinspike::dom::Element& parent, const marlinspike::dom::Element* before) {{',
                 '  if (scope_) throw std::logic_error("component already mounted");',
@@ -337,6 +365,10 @@ public:
     const {model}& model() const noexcept {{ return model_; }}
     void mount(const marlinspike::dom::Element& parent, const marlinspike::dom::Element* before = nullptr);
     bool mounted() const noexcept {{ return static_cast<bool>(scope_); }}
+    const marlinspike::dom::Element& root() const {{
+        if (!scope_ || scope_->nodes.empty()) throw std::logic_error("component not mounted");
+        return scope_->nodes.front();
+    }}
     void unmount() {{
         scope_.reset();
         slots_.clear();
