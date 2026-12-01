@@ -191,3 +191,20 @@ TEST_CASE("composition scope owns behavior and effects") {
     batch([&] { behavior.increment(); scope.clear(); });
     REQUIRE(seen == 1);
 }
+
+#include "marlinspike/lifecycle.hpp"
+TEST_CASE("optional lifecycle hooks are typed and support native models") {
+    struct Scope { int value = 3; } scope;
+    struct Model {
+        int value = 0;
+        void on_mounted(Scope& s) { value = s.value; }
+        void on_unmounting() noexcept { value = 0; }
+    } model;
+    notify_mounted(model, scope);
+    REQUIRE(model.value == 3);
+    notify_unmounting(model);
+    REQUIRE(model.value == 0);
+    struct Plain {} plain;
+    notify_mounted(plain, scope);
+    notify_unmounting(plain);
+}

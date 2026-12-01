@@ -135,7 +135,7 @@ class SpikeCompilerTest(unittest.TestCase):
     def test_invalid_conditional_and_child_markup(self):
         with tempfile.TemporaryDirectory() as base:
             source = Path(base) / 'Parent.spike'
-            for markup in ['<div m-if="visible"/>', '<div><p m-if="a+b"/></div>', '<div><p m-if="visible" m-show="visible"/></div>', '<div><m-component is="Parent"/></div>', '<div><m-component is="Child">x</m-component></div>', '<div><p m-if="visible"><slot/></p></div>']:
+            for markup in ['<div m-if="visible"/>', '<div><p m-if="a+b"/></div>', '<div><p m-if="visible" m-show="visible"/></div>', '<div><m-component is="Parent"/></div>', '<div><m-slot name="x"/></div>', '<div><p m-if="visible"><slot/></p></div>']:
                 source.write_text(f'<template>{markup}</template><script lang="cpp" model="Parent">struct Parent {{}};</script>')
                 with self.assertRaises(spikec.CompileError):
                     spikec.compile_component(source, Path(base) / 'gen')
@@ -164,6 +164,24 @@ class SpikeCompilerTest(unittest.TestCase):
             self.assertLess(impl.index('model_.name.set('), impl.index('model_.changed()'))
             for markup in ['<input type="number" m-model="n"/>', '<select multiple="multiple" m-model="n"/>', '<input m-model="n" :value="other"/>', '<div m-model="n"/>']:
                 source.write_text(f'<template>{markup}</template><script lang="cpp" model="Form">struct Form {{}};</script>')
+                with self.assertRaises(spikec.CompileError):
+                    spikec.compile_component(source, out)
+
+    def test_declarative_slots_and_lifecycle(self):
+        with tempfile.TemporaryDirectory() as base:
+            source = Path(base) / 'Parent.spike'
+            source.write_text('<template><div><m-component is="Card"><m-slot name="title"><h2>{{ title }}</h2></m-slot><p>{{ body }}</p></m-component><footer>End</footer></div></template><script lang="cpp" model="Parent">struct Parent {};</script>')
+            out = Path(base) / 'gen'
+            spikec.compile_component(source, out)
+            impl = (out / 'Parent.gen.cpp').read_text()
+            self.assertIn('set_scoped_slot("title"', impl)
+            self.assertIn('set_scoped_slot("default"', impl)
+            self.assertIn('model_.title.subscribe', impl)
+            self.assertIn('model_.body.subscribe', impl)
+            self.assertIn('notify_mounted(model_, *scope_)', impl)
+            self.assertIn('notify_unmounting(model_)', (out / 'Parent.gen.hpp').read_text())
+            for markup in ['<div><m-slot/></div>', '<div><m-component is="Card"><m-slot name="title"/><m-slot name="title"/></m-component></div>']:
+                source.write_text(f'<template>{markup}</template><script lang="cpp" model="Parent">struct Parent {{}};</script>')
                 with self.assertRaises(spikec.CompileError):
                     spikec.compile_component(source, out)
 

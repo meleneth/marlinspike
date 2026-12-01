@@ -245,13 +245,13 @@ def compile_component(source: Path, out: Path):
             return
         if node.tag == 'm-component':
             name = node.attrs.get('is') or ''
-            if (parent_index is None and ctx is root) or node.children or not NAME.fullmatch(name) or name == stem:
-                raise CompileError(f'{source}: m-component requires an empty non-root element with a different component name in is')
+            if (parent_index is None and ctx is root) or not NAME.fullmatch(name) or name == stem:
+                raise CompileError(f'{source}: m-component requires a non-root element with a different component name in is')
             includes.add(name)
             parent_expr = ctx['parent'] if parent_index is None else f'{nodes}[{parent_index}]'
             before_expr = ctx['before'] if parent_index is None else 'nullptr'
             bindings = [(k, v) for k, v in node.attrs.items() if k != 'is']
-            if not bindings:
+            if not bindings and not node.children:
                 lines.append(f'  {owner}.children.emplace<{name}View>(context_, component_context_.providers()).mount({parent_expr}, {before_expr});')
                 return
             branch_number += 1
@@ -271,8 +271,35 @@ def compile_component(source: Path, out: Path):
                     lines.append(f'  {subs}.push_back({child}.model().{key[1:]}.subscribe([this](const auto&... args) {{ model_.{value}(args...); }}));')
                 else:
                     raise CompileError(f'{source}: unsupported component binding {key!r}')
+            # Slot content is authored in the parent model's lexical context.
+            # The receiving child owns the content's independent mount scope.
+            groups = {}
+            for content in node.children:
+                if content.tag == '#text' and not content.text.strip():
+                    continue
+                if content.tag == 'm-slot':
+                    slot_name = content.attrs.get('name', 'default')
+                    if set(content.attrs) - {'name'} or not NAME.fullmatch(slot_name or '') or slot_name in groups:
+                        raise CompileError(f'{source}: invalid or duplicate m-slot')
+                    groups[slot_name] = list(content.children)
+                else:
+                    groups.setdefault('default', []).append(content)
+            for slot_name, contents in groups.items():
+                branch_number += 1
+                n = branch_number
+                supplied = dict(index=0, nodes=f'nodes_p{n}', subs=f'subs_p{n}', scope=f'scope_p{n}', parent=f'parent_p{n}', before=f'before_p{n}', suffix=f'p{n}_')
+                lines.append(f'  {child}.set_scoped_slot({cpp_string(slot_name)}, [this](const auto& {supplied["parent"]}, auto&, marlinspike::dom::MountScope& slot_owner) {{')
+                lines.append(f'  auto& {supplied["scope"]} = slot_owner.children.emplace<marlinspike::dom::MountScope>(true);')
+                lines.append(f'  [[maybe_unused]] auto& {supplied["nodes"]} = {supplied["scope"]}.nodes;')
+                lines.append(f'  [[maybe_unused]] auto& {supplied["subs"]} = {supplied["scope"]}.subscriptions;')
+                lines.append(f'  [[maybe_unused]] const marlinspike::dom::Element* {supplied["before"]} = nullptr;')
+                for content in contents:
+                    emit(content, None, supplied)
+                lines.append('  });')
             lines.append(f'  {child}.mount({parent_expr}, {before_expr});')
             return
+        if node.tag == 'm-slot':
+            raise CompileError(f'{source}: m-slot must be a direct child of m-component')
         if node.tag == 'slot':
             if ctx is not root or parent_index is None or set(node.attrs) - {'name'}:
                 raise CompileError(f'{source}: slot must be non-root and outside conditional subtrees')
@@ -401,12 +428,13 @@ def compile_component(source: Path, out: Path):
                 '  [[maybe_unused]] auto& mount_scope = *scope_;',
                 '  [[maybe_unused]] auto& nodes_ = scope_->nodes;',
                 '  [[maybe_unused]] auto& subscriptions_ = scope_->subscriptions;']
-             + lines + ['  } catch (...) { unmount(); throw; }', '}'])
+             + lines + ['  marlinspike::notify_mounted(model_, *scope_);', '  lifecycle_active_ = true;', '  } catch (...) { unmount(); throw; }', '}'])
     header_text = f'''#pragma once
 #include <marlinspike/mount_scope.hpp>
 #include <marlinspike/app_context.hpp>
 #include <marlinspike/component.hpp>
 #include <marlinspike/composition.hpp>
+#include <marlinspike/lifecycle.hpp>
 #include <marlinspike/signal.hpp>
 #include <marlinspike/to_text.hpp>
 #include <stdexcept>
@@ -455,6 +483,7 @@ public:
         return scope_->nodes.front();
     }}
     void unmount() {{
+        if (std::exchange(lifecycle_active_, false)) marlinspike::notify_unmounting(model_);
         scope_.reset();
         slots_.clear();
         scoped_slots_.clear();
@@ -467,6 +496,7 @@ private:
     std::map<std::string, Slot> slots_;
     std::map<std::string, ScopedSlot> scoped_slots_;
     std::unique_ptr<marlinspike::dom::MountScope> scope_;
+    bool lifecycle_active_ = false;
 }};
 }}
 '''

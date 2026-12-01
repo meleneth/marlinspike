@@ -247,3 +247,29 @@ to the model signals explicitly. Slots remain root-scope-only (not inside
 conditional branches), and declarative parent-authored slot templates are
 not supported yet. Direct DOM nodes created manually by renderers are
 removed with the containing component.
+
+## Declarative slots and lifecycle hooks
+
+Parent templates can supply default content directly, and named content
+through an `m-slot` wrapper (no DOM wrapper is emitted):
+
+```haml
+%m-component(is="Card")
+  %m-slot(name="title")
+    %h2 {{ heading }}
+  %p {{ description }}
+```
+
+Content binds to the author's model and provider chain, but the receiving
+child owns the mount scope. Named slots must be unique; keyed iteration
+still does not accept declarative content. Slots are static mount-time
+renderers, not dynamically replaceable templates. Scoped slot properties
+remain available through the C++ callback API.
+
+Models may implement `on_mounted()` or `on_mounted(MountScope&)`, called
+after initial rendering, and `on_unmounting() noexcept`, called once before
+successful mount teardown. Mount failures clean up the scope; an incomplete
+mount does not invoke the unmount hook. Register cleanup in the scope during
+mount. Hooks must not recursively mount or unmount their view. Mounted means
+the tree has been constructed, not necessarily connected to the document
+(for example, keyed rows mount in detached containers).
