@@ -29,6 +29,7 @@ class GeneratorTest(unittest.TestCase):
             self.assertIn("EXPOSE 12333", dockerfile)
             self.assertIn('"12333:12333"', compose)
             self.assertIn("listen 12333;", nginx)
+            self.assertNotIn("listen [::]", nginx)
 
     def test_invalid_project_names_do_not_write_files(self):
         with tempfile.TemporaryDirectory() as root:

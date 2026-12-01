@@ -10,6 +10,8 @@ target_include_directories(marlinspike_core INTERFACE
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_compile_features(marlinspike_core INTERFACE cxx_std_20)
 set_target_properties(marlinspike_core PROPERTIES EXPORT_NAME core)
+set_property(TARGET marlinspike_core PROPERTY MARLINSPIKE_COMPONENT_COMPILER
+  "${CMAKE_CURRENT_SOURCE_DIR}/tools/spikec.py")
 
 if(EMSCRIPTEN)
   add_library(marlinspike_dom STATIC src/dom.cpp)
@@ -18,7 +20,6 @@ if(EMSCRIPTEN)
   set_target_properties(marlinspike_dom PROPERTIES EXPORT_NAME dom)
 endif()
 
-set(MARLINSPIKE_COMPILER "${PROJECT_SOURCE_DIR}/tools/spikec.py")
 include(cmake/MarlinspikeComponents.cmake)
 
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
@@ -32,7 +33,8 @@ install(EXPORT marlinspikeTargets NAMESPACE marlinspike::
   FILE marlinspikeTargets.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/marlinspike)
 configure_package_config_file(cmake/marlinspikeConfig.cmake.in
   ${CMAKE_CURRENT_BINARY_DIR}/marlinspikeConfig.cmake
-  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/marlinspike)
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/marlinspike
+  PATH_VARS CMAKE_INSTALL_DATADIR)
 write_basic_package_version_file(
   ${CMAKE_CURRENT_BINARY_DIR}/marlinspikeConfigVersion.cmake
   VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)

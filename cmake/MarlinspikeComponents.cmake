@@ -8,8 +8,12 @@ function(marlinspike_add_application target)
     message(FATAL_ERROR "marlinspike_add_application requires COMPONENTS")
   endif()
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
-  if(NOT EXISTS "${MARLINSPIKE_COMPILER}")
-    message(FATAL_ERROR "Marlinspike compiler not found: ${MARLINSPIKE_COMPILER}")
+  set(compiler "${MARLINSPIKE_COMPILER}")
+  if(compiler STREQUAL "")
+    get_property(compiler TARGET marlinspike::core PROPERTY MARLINSPIKE_COMPONENT_COMPILER)
+  endif()
+  if(NOT EXISTS "${compiler}" OR IS_DIRECTORY "${compiler}")
+    message(FATAL_ERROR "Marlinspike compiler not found: ${compiler}")
   endif()
   set(gen_dir "${CMAKE_CURRENT_BINARY_DIR}/marlinspike/${target}")
   file(MAKE_DIRECTORY "${gen_dir}")
@@ -36,9 +40,9 @@ function(marlinspike_add_application target)
     set(css "${gen_dir}/${name}.css")
     add_custom_command(
       OUTPUT "${cpp}" "${hpp}" "${css}"
-      COMMAND "${Python3_EXECUTABLE}" "${MARLINSPIKE_COMPILER}"
+      COMMAND "${Python3_EXECUTABLE}" "${compiler}"
         --input "${component_abs}" --out "${gen_dir}"
-      DEPENDS "${component_abs}" "${MARLINSPIKE_COMPILER}"
+      DEPENDS "${component_abs}" "${compiler}"
       COMMENT "Compiling ${name}.spike"
       VERBATIM)
     list(APPEND gen_cpp "${cpp}")
@@ -50,9 +54,9 @@ function(marlinspike_add_application target)
   set(bundle "${web_dir}/components.css")
   add_custom_command(
     OUTPUT "${bundle}"
-    COMMAND "${Python3_EXECUTABLE}" "${MARLINSPIKE_COMPILER}"
+    COMMAND "${Python3_EXECUTABLE}" "${compiler}"
       --bundle ${gen_css} --output "${bundle}"
-    DEPENDS ${gen_css} "${MARLINSPIKE_COMPILER}"
+    DEPENDS ${gen_css} "${compiler}"
     COMMENT "Bundling Marlinspike scoped component styles"
     VERBATIM)
   add_custom_target(${target}_components ALL DEPENDS ${gen_files} "${bundle}")
