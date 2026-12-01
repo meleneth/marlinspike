@@ -131,3 +131,42 @@ python3 -m http.server 12333 -d build/wasm/browser-bench
 Visit **http://localhost:12333/** and click **Run benchmarks**. It compares direct Wasm-to-DOM text writes against a mount-independent `UpdateQueue` using the same C++ `Signal<int>` workload at 100, 1,000 and 10,000 updates. The browser reports total elapsed time across one microtask checkpoint, actual DOM text writes, queued flushes, flush scheduling, and eliminated invalidations. Expected behavior is **N direct writes vs one batched write per burst**; no speedup is assumed. This is a coarse smoke/performance comparison, not a stable microbenchmark or an end-to-end frame rate measurement.
 
 The GitLab `browser-bench` job launches Chromium via Playwright against the compiled Wasm artifact and checks counts and final DOM values. Results appear in job logs; browser binaries and Wasm are only present in the build/test stage, not in the generated application's Nginx serving image. GitLab mirroring/import remains necessary for pipelines to execute.
+
+## Application stores and reactive effects
+
+Generated root views own a shared `AppContext` by default. Pass the same
+`std::shared_ptr<AppContext>` to multiple root or manually slotted views to
+share stores; generated conditional, ordinary and keyed children inherit it.
+Models may accept `AppContext&` in their constructor instead of being
+default-constructible. The context outlives generated models and their children.
+
+```cpp
+struct CartStore {
+    marlinspike::Signal<int> count{0};
+    marlinspike::Signal<int> price{5};
+    marlinspike::Computed<int> total{
+        [this] { return count.get() * price.get(); }, count, price};
+};
+
+struct CartModel {
+    CartStore& cart;
+    marlinspike::Signal<int>& count;
+    explicit CartModel(marlinspike::AppContext& context)
+        : cart(context.use_store<CartStore>()), count(cart.count) {}
+    void increment() { count.set(count.get() + 1); }
+};
+```
+
+Bind `{{ count }}` and `@click="increment"` in the existing SFC syntax.
+Store construction is lazy and typed, supports constructor injection, rejects
+construction cycles, and preserves store identity across component remounts.
+Use `context.patch<CartStore>([](auto& store) { /* writes */ });` to batch
+notifications, not to roll back writes.
+
+Include `marlinspike/watch.hpp` for `watch(source, callback)` (non-immediate
+by default), `watch_effect(callback, source1, source2)` (immediate, then
+coalesced after computed values settle), and `EffectScope::own(subscription)`.
+Destroy or clear the scope to cancel subscriptions. Dependencies remain
+explicit, including for computed values; automatic read tracking is not
+implemented. Store actions are ordinary C++ methods; persistence and action
+middleware are future work.

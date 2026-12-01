@@ -69,3 +69,51 @@ TEST_CASE("reentrant writes are queued instead of recursive") {
     REQUIRE(calls == 100);
     REQUIRE(x.get() == 100);
 }
+
+#include "marlinspike/app_context.hpp"
+#include "marlinspike/watch.hpp"
+
+namespace {
+struct CartStore {
+    Signal<int> quantity{0};
+    Signal<int> price{5};
+    Computed<int> total{[this] { return quantity.get() * price.get(); }, quantity, price};
+};
+struct CartModel {
+    CartStore& cart;
+    explicit CartModel(AppContext& context) : cart(context.use_store<CartStore>()) {}
+};
+struct RecursiveStore {
+    explicit RecursiveStore(AppContext& context) { context.use_store<RecursiveStore>(); }
+};
+}
+TEST_CASE("typed stores are shared only within an application") {
+    AppContext first, second;
+    auto a = make_model<CartModel>(first);
+    auto b = make_model<CartModel>(first);
+    auto c = make_model<CartModel>(second);
+    REQUIRE(&a.cart == &b.cart);
+    REQUIRE(&a.cart != &c.cart);
+    std::vector<int> seen;
+    auto sub = watch(a.cart.total, [&](int n) { seen.push_back(n); });
+    first.patch<CartStore>([](auto& cart) { cart.quantity.set(3); cart.price.set(7); });
+    REQUIRE(b.cart.total.get() == 21);
+    REQUIRE(c.cart.total.get() == 0);
+    REQUIRE(seen == std::vector<int>{21});
+}
+TEST_CASE("cyclic store construction fails and can be retried") {
+    AppContext context;
+    REQUIRE_THROWS_AS(context.use_store<RecursiveStore>(), std::logic_error);
+    REQUIRE_THROWS_AS(context.use_store<RecursiveStore>(), std::logic_error);
+}
+TEST_CASE("effect scope coalesces explicit dependencies and cancels queued effects") {
+    Signal<int> a{1}, b{2};
+    Computed sum([&] { return a.get() + b.get(); }, a, b);
+    std::vector<int> seen;
+    EffectScope scope;
+    scope.own(watch_effect([&] { seen.push_back(sum.get()); }, a, b, sum));
+    batch([&] { a.set(3); b.set(4); });
+    REQUIRE(seen == std::vector<int>{3, 7});
+    batch([&] { a.set(5); scope.clear(); });
+    REQUIRE(seen == std::vector<int>{3, 7});
+}

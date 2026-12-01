@@ -4,6 +4,7 @@
 #include <type_traits>
 #include <utility>
 #include "marlinspike/keyed.hpp"
+#include "marlinspike/app_context.hpp"
 #include "marlinspike/dom.hpp"
 
 namespace marlinspike::dom {
@@ -13,12 +14,15 @@ template<class View, class Range, class KeyOf>
 class KeyedView {
     using Row = typename Range::value_type;
     using Key = std::remove_cvref_t<std::invoke_result_t<KeyOf&, const Row&>>;
+    std::shared_ptr<AppContext> context_;
     Keyed<Key, View> children_;
 public:
+    explicit KeyedView(std::shared_ptr<AppContext> context = std::make_shared<AppContext>())
+        : context_(std::move(context)) {}
     void reconcile(const Range& rows, KeyOf key_of, const Element& anchor) {
         children_.reconcile(rows, key_of,
-            [](const Row& row) {
-                auto child = std::make_unique<View>();
+            [this](const Row& row) {
+                auto child = std::make_unique<View>(context_);
                 child->model().update(row);
                 auto detached = Element::create("div");
                 child->mount(detached);

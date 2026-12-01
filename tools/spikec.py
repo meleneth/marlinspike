@@ -203,7 +203,7 @@ def compile_component(source: Path, out: Path):
             attach(anchor, parent_index, ctx)
             lines.append(f'  using Rows_{n} = std::remove_cvref_t<decltype(model_.{collection}.get())>;')
             lines.append(f'  auto key_{n} = [](const auto& row) {{ return row.{key}; }};')
-            lines.append(f'  auto& list_{n} = {owner}.children.emplace<marlinspike::dom::KeyedView<{name}View, Rows_{n}, decltype(key_{n})>>();')
+            lines.append(f'  auto& list_{n} = {owner}.children.emplace<marlinspike::dom::KeyedView<{name}View, Rows_{n}, decltype(key_{n})>>(context_);')
             lines.append(f'  auto refresh_for_{n} = [this, &{nodes}, &list_{n}, key_{n}] {{')
             lines.append(f'    list_{n}.reconcile(model_.{collection}.get(), key_{n}, {nodes}[{anchor}]);')
             lines.append('  };')
@@ -250,7 +250,7 @@ def compile_component(source: Path, out: Path):
             includes.add(name)
             parent_expr = ctx['parent'] if parent_index is None else f'{nodes}[{parent_index}]'
             before_expr = ctx['before'] if parent_index is None else 'nullptr'
-            lines.append(f'  {owner}.children.emplace<{name}View>().mount({parent_expr}, {before_expr});')
+            lines.append(f'  {owner}.children.emplace<{name}View>(context_).mount({parent_expr}, {before_expr});')
             return
         if node.tag == 'slot':
             if ctx is not root or parent_index is None or node.children or set(node.attrs) - {'name'}:
@@ -340,6 +340,7 @@ def compile_component(source: Path, out: Path):
              + lines + ['  } catch (...) { unmount(); throw; }', '}'])
     header_text = f'''#pragma once
 #include <marlinspike/mount_scope.hpp>
+#include <marlinspike/app_context.hpp>
 #include <marlinspike/signal.hpp>
 #include <marlinspike/to_text.hpp>
 #include <stdexcept>
@@ -357,7 +358,10 @@ namespace marlinspike::generated {{
 class {stem}View {{
 public:
     using Slot = std::function<void(const marlinspike::dom::Element&)>;
-    {stem}View() = default;
+    {stem}View() : {stem}View(std::make_shared<marlinspike::AppContext>()) {{}}
+    explicit {stem}View(std::shared_ptr<marlinspike::AppContext> context)
+        : context_(std::move(context)), model_(marlinspike::make_model<{model}>(require_context(context_))) {{}}
+    marlinspike::AppContext& context() noexcept {{ return *context_; }}
     {stem}View(const {stem}View&) = delete;
     {stem}View& operator=(const {stem}View&) = delete;
     void set_slot(std::string name, Slot render) {{
@@ -379,7 +383,12 @@ public:
     }}
     ~{stem}View() {{ unmount(); }}
 private:
-    {model} model_{{}};
+    static marlinspike::AppContext& require_context(const std::shared_ptr<marlinspike::AppContext>& context) {{
+        if (!context) throw std::invalid_argument("null application context");
+        return *context;
+    }}
+    std::shared_ptr<marlinspike::AppContext> context_;
+    {model} model_;
     std::map<std::string, Slot> slots_;
     std::unique_ptr<marlinspike::dom::MountScope> scope_;
 }};
