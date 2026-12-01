@@ -1,0 +1,8 @@
+<template lang="haml">
+%div.local-counter
+  %p Local count: {{ value }}
+  %button(@click="increment") Increment local count
+</template>
+<script lang="cpp" model="app::Counter">
+#include "counter.hpp"
+</script>

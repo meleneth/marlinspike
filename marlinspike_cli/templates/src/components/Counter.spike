@@ -6,6 +6,9 @@
   %button(@click="increment") Increment
   %button(@click="reset" :disabled="reset_disabled") Reset
   %button(@click="toggle_hint") Toggle hint
+  %section(m-if="show_hint")
+    %m-component(is="LocalCounter")
+  %p End of counter
 </template>
 
 <script lang="cpp" model="app::Counter">

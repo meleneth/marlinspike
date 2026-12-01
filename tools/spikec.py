@@ -155,33 +155,85 @@ def compile_component(source: Path, out: Path):
     header = out / f'{stem}.gen.hpp'
     impl = out / f'{stem}.gen.cpp'
     cssfile = out / f'{stem}.css'
-    lines = ['#include ' + cpp_string(header.name), '#include <string>', '']
-    lines += [f'void marlinspike::generated::{stem}View::mount(const marlinspike::dom::Element& parent) {{',
-              '  if (!nodes_.empty()) throw std::logic_error("component already mounted");']
-    index = 0
+    lines = []
+    includes = set()
+    root = dict(index=0, nodes='nodes_', subs='subscriptions_', scope='mount_scope', parent='parent', before='before', suffix='')
+    branch_number = 0
     slot_names = set()
-    def bind_signal(signal, callback):
+
+    def bind_signal(signal, callback, ctx):
         if not NAME.fullmatch(signal):
             raise CompileError(f'{source}: bindings must reference a named Signal<T>')
-        lines.append(f'  subscriptions_.push_back(model_.{signal}.subscribe([{callback}](const auto&) {{ {callback}(); }}, false));')
+        lines.append(f'  {ctx["subs"]}.push_back(model_.{signal}.subscribe([{callback}](const auto&) {{ {callback}(); }}, false));')
 
-    def emit(node, parent_index=None):
-        nonlocal index
+    def attach(i, parent_index, ctx):
+        nodes = ctx['nodes']
+        if parent_index is None:
+            lines.append(f'  if ({ctx["before"]}) {nodes}[{i}].insert_before(*{ctx["before"]});')
+            lines.append(f'  else {nodes}[{i}].append_to({ctx["parent"]});')
+        else:
+            lines.append(f'  {nodes}[{i}].append_to({nodes}[{parent_index}]);')
+
+    def emit(node, parent_index=None, ctx=root):
+        nonlocal branch_number
+        nodes, subs, owner, suffix = ctx['nodes'], ctx['subs'], ctx['scope'], ctx['suffix']
         if node.tag == '#text' and not node.text.strip():
             return
+        if 'm-if' in node.attrs:
+            if parent_index is None:
+                raise CompileError(f'{source}: m-if requires a non-root element')
+            condition = node.attrs['m-if']
+            if not NAME.fullmatch(condition or ''):
+                raise CompileError(f'{source}: m-if must name Signal<bool>')
+            if 'm-show' in node.attrs or node.tag == 'slot':
+                raise CompileError(f'{source}: m-if cannot be combined with m-show or slot')
+            anchor = ctx['index']
+            ctx['index'] += 1
+            branch_number += 1
+            n = branch_number
+            branch = dict(index=0, nodes=f'nodes_b{n}', subs=f'subs_b{n}', scope=f'scope_b{n}', parent=f'parent_b{n}', before=f'before_b{n}', suffix=f'b{n}_')
+            lines.append(f'  {nodes}.push_back(marlinspike::dom::Element::create_comment());')
+            attach(anchor, parent_index, ctx)
+            lines.append(f'  auto& conditional_{n} = {owner}.children.emplace<marlinspike::Conditional<marlinspike::dom::MountScope>>();')
+            lines.append(f'  auto refresh_if_{n} = [this, &{nodes}, &conditional_{n}] {{')
+            lines.append(f'    conditional_{n}.update(model_.{condition}.get(), [this, &{nodes}] {{')
+            lines.append(f'      auto branch_{n} = std::make_unique<marlinspike::dom::MountScope>();')
+            lines.append(f'      [[maybe_unused]] auto& {branch["scope"]} = *branch_{n};')
+            lines.append(f'      [[maybe_unused]] auto& {branch["nodes"]} = branch_{n}->nodes;')
+            lines.append(f'      [[maybe_unused]] auto& {branch["subs"]} = branch_{n}->subscriptions;')
+            lines.append(f'      auto& {branch["parent"]} = {nodes}[{parent_index}];')
+            lines.append(f'      auto* {branch["before"]} = &{nodes}[{anchor}];')
+            attrs = dict(node.attrs)
+            del attrs['m-if']
+            emit(Node(node.tag, attrs, node.children, node.text), None, branch)
+            lines.append(f'      return branch_{n};')
+            lines.append('    });')
+            lines.append('  };')
+            bind_signal(condition, f'refresh_if_{n}', ctx)
+            lines.append(f'  refresh_if_{n}();')
+            return
+        if node.tag == 'm-component':
+            name = node.attrs.get('is') or ''
+            if (parent_index is None and ctx is root) or node.children or set(node.attrs) != {'is'} or not NAME.fullmatch(name) or name == stem:
+                raise CompileError(f'{source}: m-component requires an empty non-root element with a different component name in is')
+            includes.add(name)
+            parent_expr = ctx['parent'] if parent_index is None else f'{nodes}[{parent_index}]'
+            before_expr = ctx['before'] if parent_index is None else 'nullptr'
+            lines.append(f'  {owner}.children.emplace<{name}View>().mount({parent_expr}, {before_expr});')
+            return
         if node.tag == 'slot':
-            if parent_index is None or node.children or set(node.attrs) - {'name'}:
-                raise CompileError(f'{source}: slot must be an empty non-root element with optional name')
+            if ctx is not root or parent_index is None or node.children or set(node.attrs) - {'name'}:
+                raise CompileError(f'{source}: slot must be empty, non-root, and outside conditional subtrees')
             name = node.attrs.get('name', 'default')
             if not NAME.fullmatch(name or '') or name in slot_names:
                 raise CompileError(f'{source}: invalid or duplicate slot {name!r}')
             slot_names.add(name)
-            lines.append(f'  if (auto it = slots_.find({cpp_string(name)}); it != slots_.end()) it->second(nodes_[{parent_index}]);')
+            lines.append(f'  if (auto it = slots_.find({cpp_string(name)}); it != slots_.end()) it->second({nodes}[{parent_index}]);')
             return
-        i = index
-        index += 1
+        i = ctx['index']
+        ctx['index'] += 1
         if node.tag == '#text':
-            lines.append('  nodes_.push_back(marlinspike::dom::Element::create_text());')
+            lines.append(f'  {nodes}.push_back(marlinspike::dom::Element::create_text());')
             text = node.text
             matches = list(BINDING.finditer(text))
             remainder = BINDING.sub('', text)
@@ -198,52 +250,64 @@ def compile_component(source: Path, out: Path):
                 if offset < len(text):
                     parts.append(cpp_string(text[offset:]))
                 expression = ' + '.join(parts)
-                lines.append(f'  auto refresh_{i} = [this] {{ nodes_[{i}].text({expression}); }};')
+                lines.append(f'  auto refresh_{suffix}{i} = [this, &{nodes}] {{ {nodes}[{i}].text({expression}); }};')
                 for signal in dict.fromkeys(match.group(1) for match in matches):
-                    bind_signal(signal, f'refresh_{i}')
-                lines.append(f'  refresh_{i}();')
+                    bind_signal(signal, f'refresh_{suffix}{i}', ctx)
+                lines.append(f'  refresh_{suffix}{i}();')
             else:
-                lines.append(f'  nodes_[{i}].text({cpp_string(text)});')
+                lines.append(f'  {nodes}[{i}].text({cpp_string(text)});')
         else:
-            lines.append(f'  nodes_.push_back(marlinspike::dom::Element::create({cpp_string(node.tag)}));')
-            if i == 0:
-                lines.append(f'  nodes_[{i}].attribute("data-spike-{scope}", "");')
+            lines.append(f'  {nodes}.push_back(marlinspike::dom::Element::create({cpp_string(node.tag)}));')
+            if parent_index is None and ctx is root:
+                lines.append(f'  {nodes}[{i}].attribute("data-spike-{scope}", "");')
             for key, value in node.attrs.items():
                 if key.startswith('@'):
                     event = key[1:]
                     if event not in ('click', 'input', 'change', 'submit') or not NAME.fullmatch(value or ''):
                         raise CompileError(f'{source}: unsupported event handler {key}={value!r}')
-                    lines.append(f'  subscriptions_.push_back(nodes_[{i}].on({cpp_string(event)}, [this] {{ model_.{value}(); }}));')
+                    lines.append(f'  {subs}.push_back({nodes}[{i}].on({cpp_string(event)}, [this] {{ model_.{value}(); }}));')
                 elif key == 'm-show':
                     if not NAME.fullmatch(value or ''):
                         raise CompileError(f'{source}: m-show must name Signal<bool>')
-                    lines.append(f'  auto refresh_show_{i} = [this] {{ nodes_[{i}].boolean_property("hidden", !model_.{value}.get()); }};')
-                    bind_signal(value, f'refresh_show_{i}')
-                    lines.append(f'  refresh_show_{i}();')
+                    lines.append(f'  auto refresh_show_{suffix}{i} = [this, &{nodes}] {{ {nodes}[{i}].boolean_property("hidden", !model_.{value}.get()); }};')
+                    bind_signal(value, f'refresh_show_{suffix}{i}', ctx)
+                    lines.append(f'  refresh_show_{suffix}{i}();')
                 elif key.startswith(':'):
                     property_name = key[1:]
                     if not re.fullmatch(r'[a-zA-Z][\w-]*', property_name) or not NAME.fullmatch(value or ''):
                         raise CompileError(f'{source}: invalid reactive attribute {key}={value!r}')
                     callback_name = property_name.replace('-', '_')
                     if property_name in ('disabled', 'checked', 'required', 'readOnly', 'multiple'):
-                        lines.append(f'  auto refresh_attr_{i}_{callback_name} = [this] {{ nodes_[{i}].boolean_property({cpp_string(property_name)}, model_.{value}.get()); }};')
+                        lines.append(f'  auto refresh_attr_{suffix}{i}_{callback_name} = [this, &{nodes}] {{ {nodes}[{i}].boolean_property({cpp_string(property_name)}, model_.{value}.get()); }};')
                     elif property_name in ('value',):
-                        lines.append(f'  auto refresh_attr_{i}_{callback_name} = [this] {{ nodes_[{i}].property({cpp_string(property_name)}, marlinspike::to_text(model_.{value}.get())); }};')
+                        lines.append(f'  auto refresh_attr_{suffix}{i}_{callback_name} = [this, &{nodes}] {{ {nodes}[{i}].property({cpp_string(property_name)}, marlinspike::to_text(model_.{value}.get())); }};')
                     else:
-                        lines.append(f'  auto refresh_attr_{i}_{callback_name} = [this] {{ nodes_[{i}].attribute({cpp_string(property_name)}, marlinspike::to_text(model_.{value}.get())); }};')
-                    bind_signal(value, f'refresh_attr_{i}_{callback_name}')
-                    lines.append(f'  refresh_attr_{i}_{callback_name}();')
+                        lines.append(f'  auto refresh_attr_{suffix}{i}_{callback_name} = [this, &{nodes}] {{ {nodes}[{i}].attribute({cpp_string(property_name)}, marlinspike::to_text(model_.{value}.get())); }};')
+                    bind_signal(value, f'refresh_attr_{suffix}{i}_{callback_name}', ctx)
+                    lines.append(f'  refresh_attr_{suffix}{i}_{callback_name}();')
                 else:
                     if not re.fullmatch(r'[\w:-]+', key) or value is None or '{{' in value:
                         raise CompileError(f'{source}: unsupported attribute {key!r}')
-                    lines.append(f'  nodes_[{i}].attribute({cpp_string(key)}, {cpp_string(value)});')
-        lines.append(f'  nodes_[{i}].append_to(' + (f'nodes_[{parent_index}]' if parent_index is not None else 'parent') + ');')
+                    lines.append(f'  {nodes}[{i}].attribute({cpp_string(key)}, {cpp_string(value)});')
+        attach(i, parent_index, ctx)
         for child in node.children:
-            emit(child, i)
+            emit(child, i, ctx)
+
+    if parser.roots[0].tag == '#text':
+        raise CompileError(f'{source}: root must be an element')
     emit(parser.roots[0])
-    lines.append('}')
+    lines = (['#include ' + cpp_string(header.name), '#include <string>']
+             + ['#include ' + cpp_string(name + '.gen.hpp') for name in sorted(includes)]
+             + ['', f'void marlinspike::generated::{stem}View::mount(const marlinspike::dom::Element& parent, const marlinspike::dom::Element* before) {{',
+                '  if (scope_) throw std::logic_error("component already mounted");',
+                '  scope_ = std::make_unique<marlinspike::dom::MountScope>();',
+                '  try {',
+                '  [[maybe_unused]] auto& mount_scope = *scope_;',
+                '  [[maybe_unused]] auto& nodes_ = scope_->nodes;',
+                '  [[maybe_unused]] auto& subscriptions_ = scope_->subscriptions;']
+             + lines + ['  } catch (...) { unmount(); throw; }', '}'])
     header_text = f'''#pragma once
-#include <marlinspike/dom.hpp>
+#include <marlinspike/mount_scope.hpp>
 #include <marlinspike/signal.hpp>
 #include <marlinspike/to_text.hpp>
 #include <stdexcept>
@@ -251,6 +315,7 @@ def compile_component(source: Path, out: Path):
 #include <utility>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 
 #line 1 "{source.as_posix()}"
@@ -264,23 +329,23 @@ public:
     {stem}View(const {stem}View&) = delete;
     {stem}View& operator=(const {stem}View&) = delete;
     void set_slot(std::string name, Slot render) {{
-        if (!nodes_.empty()) throw std::logic_error("slots must be set before mount");
+        if (scope_) throw std::logic_error("slots must be set before mount");
         if (!render) throw std::invalid_argument("empty slot renderer");
         slots_.insert_or_assign(std::move(name), std::move(render));
     }}
     {model}& model() noexcept {{ return model_; }}
     const {model}& model() const noexcept {{ return model_; }}
-    void mount(const marlinspike::dom::Element& parent);
-    ~{stem}View() {{
-        subscriptions_.clear();
+    void mount(const marlinspike::dom::Element& parent, const marlinspike::dom::Element* before = nullptr);
+    bool mounted() const noexcept {{ return static_cast<bool>(scope_); }}
+    void unmount() {{
+        scope_.reset();
         slots_.clear();
-        if (!nodes_.empty()) nodes_.front().remove();
     }}
+    ~{stem}View() {{ unmount(); }}
 private:
     {model} model_{{}};
     std::map<std::string, Slot> slots_;
-    std::vector<marlinspike::dom::Element> nodes_;
-    std::vector<marlinspike::Subscription> subscriptions_;
+    std::unique_ptr<marlinspike::dom::MountScope> scope_;
 }};
 }}
 '''

@@ -96,3 +96,27 @@ class SpikeCompilerTest(unittest.TestCase):
             impl = (out / 'Button.gen.cpp').read_text()
             self.assertIn('refresh_attr_0_aria_label', impl)
             self.assertIn('attribute("aria-label"', impl)
+
+    def test_conditional_child_and_nested_subtree(self):
+        with tempfile.TemporaryDirectory() as base:
+            source = Path(base) / 'Parent.spike'
+            source.write_text('<template><div><p>Before</p><section m-if="visible"><m-component is="Child"/><button m-if="enabled" @click="act">{{ label }}</button></section><footer>After</footer></div></template><script lang="cpp" model="Parent">struct Parent {};</script>')
+            out = Path(base) / 'gen'
+            spikec.compile_component(source, out)
+            impl = (out / 'Parent.gen.cpp').read_text()
+            self.assertIn('#include "Child.gen.hpp"', impl)
+            self.assertEqual(impl.count('create_comment()'), 2)
+            self.assertIn('scope_b1.children.emplace<ChildView>()', impl)
+            self.assertIn('model_.visible.subscribe', impl)
+            self.assertIn('model_.enabled.subscribe', impl)
+            self.assertIn('nodes_b1[0].insert_before(*before_b1)', impl)
+            self.assertIn('subs_b2.push_back(model_.label.subscribe', impl)
+            self.assertNotIn('attribute("m-if"', impl)
+
+    def test_invalid_conditional_and_child_markup(self):
+        with tempfile.TemporaryDirectory() as base:
+            source = Path(base) / 'Parent.spike'
+            for markup in ['<div m-if="visible"/>', '<div><p m-if="a+b"/></div>', '<div><p m-if="visible" m-show="visible"/></div>', '<div><m-component is="Parent"/></div>', '<div><m-component is="Child">x</m-component></div>', '<div><p m-if="visible"><slot/></p></div>']:
+                source.write_text(f'<template>{markup}</template><script lang="cpp" model="Parent">struct Parent {{}};</script>')
+                with self.assertRaises(spikec.CompileError):
+                    spikec.compile_component(source, Path(base) / 'gen')

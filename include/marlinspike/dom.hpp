@@ -14,6 +14,7 @@ public:
     static Element query(std::string_view selector);
     static Element create(std::string_view tag);
     static Element create_text();
+    static Element create_comment();
     Element() = default;
     Element(const Element&) = delete;
     Element& operator=(const Element&) = delete;
@@ -28,6 +29,7 @@ public:
     void property(std::string_view key, std::string_view value) const;
     void boolean_property(std::string_view key, bool value) const;
     void append_to(const Element& parent) const;
+    void insert_before(const Element& anchor) const;
     void remove() const;
     // Callback receives new connectivity state. Initial state delivered immediately.
     Subscription watch_connection(std::function<void(bool)> callback) const;

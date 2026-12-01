@@ -40,6 +40,19 @@ EM_JS(int, js_create_text, (), {
     s.elements.set(id, node);
     return id;
 });
+EM_JS(int, js_create_comment, (), {
+    const node = document.createComment("spike");
+    const s = Module.marlinspike ||= {next: 1, elements: new Map(), listeners: new Map()};
+    const id = s.next++;
+    s.elements.set(id, node);
+    return id;
+});
+EM_JS(void, js_insert_before, (int child, int anchor), {
+    const s = Module.marlinspike;
+    const c = s.elements.get(child), a = s.elements.get(anchor);
+    if (c && a && a.parentNode) a.parentNode.insertBefore(c, a);
+    else throw new Error("invalid Marlinspike insertion anchor");
+});
 EM_JS(void, js_property, (int id, const char* key, const char* value), {
     const node = Module.marlinspike.elements.get(id);
     if (node) node[UTF8ToString(key)] = UTF8ToString(value);
@@ -126,6 +139,12 @@ Element Element::create_text() {
     diag::record(&diag::Counters::dom_handles_acquired);
     return Element(handle);
 }
+Element Element::create_comment() {
+    const int handle = js_create_comment();
+    diag::record(&diag::Counters::dom_nodes_created);
+    diag::record(&diag::Counters::dom_handles_acquired);
+    return Element(handle);
+}
 Element::Element(Element&& other) noexcept : handle_(std::exchange(other.handle_, 0)) {}
 Element& Element::operator=(Element&& other) noexcept {
     if (this != &other) {
@@ -165,6 +184,11 @@ void Element::boolean_property(std::string_view key, bool value) const {
 void Element::append_to(const Element& parent) const {
     if (!handle_ || !parent.handle_) throw std::logic_error("invalid DOM element handle");
     js_append(handle_, parent.handle_);
+    diag::record(&diag::Counters::dom_appends);
+}
+void Element::insert_before(const Element& anchor) const {
+    if (!handle_ || !anchor.handle_) throw std::logic_error("invalid DOM element handle");
+    js_insert_before(handle_, anchor.handle_);
     diag::record(&diag::Counters::dom_appends);
 }
 void Element::remove() const {

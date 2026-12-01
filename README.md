@@ -66,8 +66,30 @@ Generated projects include Catch2 tests for the C++ model, independent of the br
 
 The first SFC compiler supports `{{ signal }}` text interpolation, reactive `:title="signal"` / `:value="signal"` attributes, boolean DOM properties such as `:disabled="signal"`, and `m-show="signal"` for visibility (without destroying the DOM element). Events support named C++ methods for `@click`, `@input`, `@change`, and `@submit` (no event argument or automatic preventDefault yet). HTML text and nested elements retain their source order. Generated component destructors unsubscribe before removing their mounted DOM root. These are deliberately limited bindings to C++ Signal<T> fields rather than arbitrary C++ expressions.
 
-`m-show` controls the DOM `hidden` property; unlike conditional mounting it preserves element identity, subscriptions, and state. CSS rules that explicitly override the browser's hidden display behavior may still make a hidden element visible. There is not yet `m-if` or keyed list reconciliation.
+`m-show` controls the DOM `hidden` property; unlike conditional mounting it preserves element identity, subscriptions, and state. CSS rules that explicitly override the browser's hidden display behavior may still make a hidden element visible. Keyed list reconciliation is not implemented yet.
 
 ## Component composition: render slots
 
 Templates can declare empty non-root `<slot/>` or `<slot name="title"/>` nodes (Haml: `%slot` or `%slot(name="title")`). Each name may appear once. Before mounting, call `view.set_slot("title", renderer)` with a callable taking `const marlinspike::dom::Element&`. It can mount a child view or append DOM nodes at that position. Capture a shared child view by value to tie its lifetime to the parent; the callback is retained until parent destruction. Unprovided slots render nothing. Slots do not yet support fallback markup, reactive replacement, or declarative child tags.
+
+## Conditional mounting and owned children
+
+```haml
+%section
+  %button(@click="toggle") Toggle
+  %article(m-if="visible")
+    %m-component(is="Child")
+  %footer Always present
+```
+
+The child must be listed among the CMake COMPONENTS and have a default-constructible model.
+The compiler generates an owned child view; no wrapper DOM element is inserted.
+A non-root `m-if="visible"` watches a boolean signal and destroys the entire
+branch when false. A comment anchor preserves sibling order. Remounting creates
+fresh child models. Nested conditional elements are supported. Root conditionals,
+conditional render slots, child properties, and recursive component graphs are
+not supported; avoid cycles in component references.
+Views expose `mounted()` and `unmount()`. Explicit unmount preserves the view's
+own model but clears its slots, children, subscriptions and DOM handles.
+Externally owned render-slot children still require external lifecycle management.
+The generated starter demonstrates both m-show and m-if using Toggle hint.

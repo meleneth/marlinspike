@@ -38,3 +38,12 @@ cmake -S . -B build/perf -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DMARLIN
 cmake --build build/perf --parallel
 ./build/perf/marlinspike_reactive_bench --benchmark_repetitions=5 --benchmark_out=reactive.json --benchmark_out_format=json
 ```
+
+## Slice 3: ownership and conditional mounting
+
+Use broad workload timings (mount, update, unmount) and end-to-end memory trends,
+not nanosecond-level scheduler tuning or fragile timing gates. Keep deterministic
+lifecycle correctness tests. The generated starter exercises conditional mounting
+and a stateful nested component. Native ownership tests exercise 1,000 owned
+subscriptions and retry after failed construction. Browser runtime verification
+and keyed reconciliation remain next steps.
