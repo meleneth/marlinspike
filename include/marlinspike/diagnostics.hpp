@@ -7,7 +7,8 @@ struct Counters {
         subscriptions_removed{}, dom_nodes_created{}, dom_text_writes{},
         dom_attribute_writes{}, dom_property_writes{}, dom_appends{},
         dom_removes{}, dom_handles_acquired{}, dom_handles_released{},
-        dom_listeners_created{}, dom_listeners_removed{}, dom_dispatches{};
+        dom_listeners_created{}, dom_listeners_removed{}, dom_dispatches{},
+        dom_flush_scheduled{}, dom_flushes{}, dom_invalidations_coalesced{};
 };
 
 #ifdef MARLINSPIKE_DIAGNOSTICS
