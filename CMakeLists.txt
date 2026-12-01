@@ -18,7 +18,7 @@ if(EMSCRIPTEN)
     "-sMODULARIZE=1" "-sEXPORT_NAME=createMarlinspike"
     "-sALLOW_MEMORY_GROWTH=1"
     "-sENVIRONMENT=web"
-    "-sNO_DISABLE_EXCEPTION_CATCHING")
+    "-sDISABLE_EXCEPTION_CATCHING=0")
   configure_file(web/index.html "${CMAKE_BINARY_DIR}/web/index.html" COPYONLY)
 endif()
 
@@ -30,10 +30,8 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
       URL https://github.com/catchorg/Catch2/archive/refs/tags/v3.8.1.tar.gz
       DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
     FetchContent_MakeAvailable(Catch2)
-    list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
   endif()
   add_executable(marlinspike_tests tests/signal_test.cpp)
   target_link_libraries(marlinspike_tests PRIVATE marlinspike_core Catch2::Catch2WithMain)
-  include(Catch)
-  catch_discover_tests(marlinspike_tests)
+  add_test(NAME marlinspike_tests COMMAND marlinspike_tests)
 endif()
