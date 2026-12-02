@@ -108,3 +108,15 @@ if(MARLINSPIKE_BUILD_BENCHMARKS AND NOT EMSCRIPTEN)
   add_executable(marlinspike_reactive_bench benchmarks/native/reactive.cpp)
   target_link_libraries(marlinspike_reactive_bench PRIVATE marlinspike::core benchmark::benchmark)
 endif()
+
+if(PROJECT_IS_TOP_LEVEL AND EMSCRIPTEN)
+  add_executable(marlinspike_shootout benchmarks/shootout/shootout.cpp)
+  target_link_libraries(marlinspike_shootout PRIVATE marlinspike::dom)
+  set_target_properties(marlinspike_shootout PROPERTIES
+    OUTPUT_NAME "shootout" SUFFIX ".js"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/shootout")
+  target_link_options(marlinspike_shootout PRIVATE
+    "-sMODULARIZE=1" "-sEXPORT_NAME=createShootout"
+    "-sALLOW_MEMORY_GROWTH=1" "-sENVIRONMENT=web"
+    "-sDISABLE_EXCEPTION_CATCHING=0")
+endif()
